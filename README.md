@@ -17,6 +17,26 @@
 - DeepSeek Harness `0.2.2-rc.1` 及以上 `0.2.x` 版本
 - 一个 Habitica 账号，或者自建的 Habitica 实例
 
+## 安装
+
+本项目通过 [GitHub Releases](https://github.com/Zephyruston/dsh-habitica/releases) 分发构建好的 `.tgz` 安装包，不发布到 npm。
+
+1. 打开最新 Release，下载 `dsh-habitica-<version>.tgz`。
+2. 将安装包安装到 web profile：
+
+```sh
+dsh plugin --profile web add /absolute/path/to/dsh-habitica-<version>.tgz
+dsh web --no-open
+```
+
+请使用下载文件的绝对路径。不要使用 `github:Zephyruston/dsh-habitica` 或源码目录安装：Git 安装获取的是源码，不包含构建后的 `lib/` 产物，而且可能触发构建脚本授权。Release 中的 `.tgz` 已包含 host 和 client 产物，无需额外构建。
+
+更新时下载新版 `.tgz`，重新执行同一条 `add` 命令。卸载：
+
+```sh
+dsh plugin --profile web remove dsh-habitica
+```
+
 ## 配置实际 Habitica 账号
 
 ### 1. 获取 Habitica 凭据
@@ -36,10 +56,10 @@ API Token 相当于密码，不要分享给他人，也不要提交到 Git。
 
 ### 2. 在 dsh 插件设置中填写
 
-启动或重启 dsh web：
+启动 dsh web：
 
 ```sh
-pnpm run web
+dsh web --no-open
 ```
 
 然后打开：
@@ -65,13 +85,13 @@ pnpm run web
 
 ### 3. 如果插件设置页没有显示
 
-确认插件已经注册：
+确认插件已经安装：
 
 ```sh
-pnpm run register
+dsh plugin --profile web list
 ```
 
-仍然找不到配置入口时，可以手动编辑本地 profile 文件：
+如果列表中没有 `dsh-habitica`，请重新安装 Release 中的 `.tgz`。仍然找不到配置入口时，可以手动编辑本地 profile 文件：
 
 ```text
 ~/.dsh/profiles/web/cordis.patch.yml
@@ -144,6 +164,10 @@ pnpm run publint
 ```
 
 `pnpm run check` 包含 lint、严格类型检查、重复代码检查和每个源文件 100% 覆盖率要求。
+
+## 发布
+
+维护者升级版本号、提交代码，并推送对应的 `v<version>` tag。CI 会校验 tag、打包插件，并将 `.tgz` 作为资产上传到 GitHub Release；不使用 npm。
 
 ## 安全说明
 

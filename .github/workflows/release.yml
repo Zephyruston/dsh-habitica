@@ -5,10 +5,10 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  publish:
+  release:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,7 +19,6 @@ jobs:
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
       - name: Check the DeepSeek Harness plugin
         uses: bowenliang123/dsh-plugin-checker@v1
       - run: pnpm install --frozen-lockfile
@@ -30,8 +29,18 @@ jobs:
       - run: pnpm run publint
       - name: Verify the tag matches package.json
         run: node scripts/check-release-version.mjs "$GITHUB_REF_NAME"
-      - name: Resolve the dist-tag
-        run: echo "DIST_TAG=$([[ "$GITHUB_REF_NAME" =~ - ]] && echo next || echo latest)" >> "$GITHUB_ENV"
-      - run: npm publish --access public --tag "$DIST_TAG"
+      - name: Pack the plugin
+        run: |
+          mkdir -p .tmp/release
+          pnpm pack --pack-destination .tmp/release
+      - name: Verify the package contents
+        run: tar -tzf .tmp/release/*.tgz | grep -q '^package/lib/index.js$'
+      - name: Create GitHub Release
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          args=(--verify-tag --title "$GITHUB_REF_NAME" --generate-notes)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" .tmp/release/*.tgz "${args[@]}"

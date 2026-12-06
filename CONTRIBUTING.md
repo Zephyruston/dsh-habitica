@@ -57,8 +57,10 @@ These commands modify the local web profile. Use `pnpm run sandbox` unless the r
 
 - Use Conventional Commits with one concern per commit.
 - Run `pnpm run check` before committing.
-- Releases are tag-driven: bump the version, then push the matching tag.
-- Prerelease versions publish to the `next` dist-tag.
+- Releases are tag-driven: bump the version, commit it, then push the matching `v<version>` tag.
+- CI packs a `.tgz` asset and creates a GitHub Release; npm is not used.
+- Prerelease tags create GitHub prereleases.
+- `pnpm run release` packs a local tarball under `.tmp/release` for manual upload.
 
 ## License
 
