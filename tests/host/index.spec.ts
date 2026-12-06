@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
-import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { WebResourceRoute, WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { apply, Config, inject, name } from '../../src/host/index'
-import { GREETING_ROUTE } from '../../src/shared/greeting'
+import { API_ROUTE, PLUGIN_ID } from '../../src/shared/habitica'
 
 class FakeTools {
   registered: ToolDefinition[] = []
@@ -44,7 +43,7 @@ async function boot(configInput: Record<string, unknown> = {}): Promise<Boot> {
   const webServer = new FakeWebServer()
   ctx.provide('tools', tools)
   ctx.provide('webServer', webServer)
-  const config = Config(configInput)
+  const config = Config({ userId: 'user-1', apiToken: 'token-1', ...configInput })
   const plugin = { name, inject, apply }
   const fiber = await ctx.plugin(plugin, config)
   const entry = webServer.routes[0]?.route
@@ -52,70 +51,50 @@ async function boot(configInput: Record<string, unknown> = {}): Promise<Boot> {
   return { ctx, fiber, tools, webServer, route: entry as WebRoute, config }
 }
 
-function respond(handler: WebRoute['handler'], url?: string, headers: Record<string, string> = {}): { status: number; body: string } {
-  let status = 0
-  let body = ''
-  const res = {
-    statusCode: 0,
-    setHeader: () => {},
-    end: (chunk?: string) => {
-      status = res.statusCode
-      body = chunk ?? ''
-    },
-  }
-  handler({ headers, url } as IncomingMessage, res as unknown as ServerResponse)
-  return { status, body }
-}
-
-test('registers the greet tool and the greeting route', async () => {
-  const { tools, route } = await boot()
-  assert.equal(tools.registered.length, 1)
-  assert.equal(tools.registered[0]?.name, 'template_greet')
-  assert.equal(route.path, GREETING_ROUTE)
+test('registers the Habitica tools and prefixed API route', async () => {
+  const { tools, route, config } = await boot()
+  assert.equal(name, PLUGIN_ID)
+  assert.equal(tools.registered.length, 5)
+  assert.equal(route.kind, 'prefix')
+  assert.equal(route.path, API_ROUTE)
+  assert.equal(config.apiToken.get(), 'token-1')
 })
 
-test('the tool renders the configured greeting through the model-facing output', async () => {
-  const { tools } = await boot({ greeting: 'Howdy' })
-  const definition = tools.registered[0]
+test('missing credentials keep the panel route and tools loaded in setup mode', async () => {
+  const missingUser = await boot({ userId: '' })
+  assert.equal(missingUser.tools.registered.length, 5)
+  assert.equal(missingUser.webServer.routes.length, 1)
+  await missingUser.fiber.dispose()
+
+  const missingToken = await boot({ apiToken: '' })
+  assert.equal(missingToken.tools.registered.length, 5)
+  assert.equal(missingToken.webServer.routes.length, 1)
+  await missingToken.fiber.dispose()
+})
+
+test('an invalid base URL does not block the setup interface', async () => {
+  const { tools, webServer } = await boot({ baseUrl: 'not-a-url' })
+  assert.equal(tools.registered.length, 5)
+  assert.equal(webServer.routes.length, 1)
+})
+
+test('the list tool reads the live task limit and configured API', async () => {
+  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+    const pathname = new URL(String(input)).pathname
+    if (pathname === '/api/v3/user') {
+      return new Response(JSON.stringify({ _id: 'user-1', profile: { name: 'Ada' }, stats: {} }), { status: 200 })
+    }
+    return new Response(JSON.stringify([{ _id: 'task-1', text: 'Read', type: 'todo' }]), { status: 200 })
+  })
+  const { tools } = await boot({ taskLimit: 1 })
+  const definition = tools.registered.find(candidate => candidate.name === 'habitica_list_tasks')
   assert.ok(definition !== undefined)
-  const blocks = definition.output.render({ name: 'Ada' }, 'Howdy, Ada!')
-  assert.deepEqual(blocks, [{ type: 'text', text: 'Howdy, Ada!' }])
-  const text = await definition.execute({ name: 'Ada' }, {} as ToolRunContext)
-  assert.equal(text, 'Howdy, Ada!')
+  const value = await definition.execute({}, { signal: new AbortController().signal } as ToolRunContext)
+  assert.deepEqual(JSON.parse(value as string), { tasks: [{ id: 'task-1', text: 'Read', type: 'todo', notes: '', completed: false, priority: 1, value: 0, tags: [] }], truncated: false })
+  vi.unstubAllGlobals()
 })
 
-test('the route answers an authorized request with the greeting', async () => {
-  const { ctx, route, config } = await boot({ greeting: 'Hi', suffix: 'welcome aboard' })
-  ctx.provide('connection', { requestRejection: () => undefined })
-  const answer = respond(route.handler, `${GREETING_ROUTE}?name=Ada`)
-  assert.equal(answer.status, 200)
-  assert.deepEqual(JSON.parse(answer.body), { text: 'Hi, Ada! welcome aboard' })
-  assert.equal(config.suffix.get(), 'welcome aboard')
-})
-
-test('the route greets a generic subject when the request carries no URL or query', async () => {
-  const { ctx, route } = await boot({ greeting: 'Hi' })
-  ctx.provide('connection', { requestRejection: () => undefined })
-  const answer = respond(route.handler)
-  assert.equal(answer.status, 200)
-  assert.deepEqual(JSON.parse(answer.body), { text: 'Hi, world!' })
-})
-
-test('the route fails closed when no connection service can authorize the request', async () => {
-  const { route } = await boot()
-  const answer = respond(route.handler, GREETING_ROUTE)
-  assert.equal(answer.status, 403)
-})
-
-test('the route honors the connection service rejection', async () => {
-  const { ctx, route } = await boot()
-  ctx.provide('connection', { requestRejection: () => ({ error: 'denied' }) })
-  const answer = respond(route.handler, `${GREETING_ROUTE}?name=Ada`)
-  assert.equal(answer.status, 403)
-  assert.deepEqual(JSON.parse(answer.body), { error: 'denied' })
-})
-
-test('disposing the plugin fiber removes the tool and the route', async () => {
+test('disposing the plugin removes every tool and the route', async () => {
   const { fiber, tools, webServer } = await boot()
   await fiber.dispose()
   assert.equal(tools.registered.length, 0)

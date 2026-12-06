@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "插件模板",
-    "description": "DeepSeek Harness 插件模板:单包内含 host 工具、HTTP 路由与浏览器面板。"
+    "title": "Habitica",
+    "description": "通过模型工具和浏览器面板管理 Habitica 任务与角色属性。"
   }
 }

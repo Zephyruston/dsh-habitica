@@ -1,13 +1,13 @@
-# dsh-plugin-template
+# dsh-habitica
 
-A DeepSeek Harness plugin template: host tool, HTTP route, and client panel in one package.
+A DeepSeek Harness plugin for Habitica task management and character stats, with host-side model tools, authenticated proxy routes, and a browser panel.
 
 ## Background
 
 - DeepSeek Harness (dsh): an open-source agent harness by DeepSeek AI, built on the Cordis framework.
   - GitHub: https://github.com/deepseek-ai/deepseek-harness ; npm: `@deepseek-ai/dsh`
   - When a dsh behavior is unclear, verify it against the actual dsh source or its published docs before coding; never guess APIs.
-- This template ships a working example: a `template_greet` model tool, a `/dsh-plugin-template/api/greeting` HTTP route, and a client panel on the `main` surface. Rename it (see README) and replace the example with your own features.
+- The plugin registers five Habitica model tools, exposes authenticated `/dsh-habitica/api` proxy routes, and mounts a Habitica panel on the `main` surface.
 
 ## Coding standard
 
@@ -48,7 +48,7 @@ A DeepSeek Harness plugin template: host tool, HTTP route, and client panel in o
 ## Commands
 
 - `pnpm run check` — the pre-commit gate: lint (oxlint, type-aware) + typecheck (tsc strict) + duplication (jscpd) + coverage (vitest, per-file 100%), concurrent, logs in `.tmp/check-logs/`. A green run stamps the worktree tree hash into `.tmp/check.stamp` (60-minute TTL); unchanged content skips the gate, `--full` forces a rerun, and a worktree edited mid-run refuses the stamp.
-- `pnpm build` — tsdown: host ESM `lib/index.js` + client CJS `lib/client.js` (`window.__ModuleLoader__.load` protocol), then `scripts/check-artifacts.mjs` asserts the banner prefix and `node --check`s both artifacts (paired with monorepo's `build-all.mjs` sentinel). `prepack` reruns it, so a packed tarball can never drift from the source.
+- `pnpm build` — tsdown: host ESM `lib/index.js` + client CJS `lib/client.js` (`window.__ModuleLoader__.load` protocol), then `scripts/check-artifacts.mjs` asserts the banner prefix and `node --check`s both artifacts. `prepack` reruns it, so a packed tarball can never drift from the source.
 - `pnpm run publint` — validates the exact npm publication view (run after build; CI runs it).
 - `pnpm run watch` / `pnpm run web` / `pnpm run register` / `pnpm run sandbox` via `scripts/dev-sandbox.sh` — local dev loop against a dsh profile, or an isolated `DSH_HOME` sandbox that never touches `~/.dsh` (see CONTRIBUTING.md).
 - `pnpm run test` — vitest with per-file 100% coverage thresholds; uncovered locations print as `path:line:col`. Uncovered lines are usually dead code to delete, not missing tests to bolt on.

@@ -11,6 +11,6 @@ else
   exit 1
 fi
 
-$DSH plugin --profile web remove dsh-plugin-template >/dev/null 2>&1 || true
+$DSH plugin --profile web remove dsh-habitica >/dev/null 2>&1 || true
 $DSH plugin --profile web add .
-echo "registered dsh-plugin-template into the web profile; restart dsh web to load it"
+echo "registered dsh-habitica into the web profile; restart dsh web to load it"

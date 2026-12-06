@@ -1,5 +1,5 @@
-// Post-build artifact sentinels, paired with monorepo scripts/build-all.mjs: the client bundle must open
-// with the __ModuleLoader__ banner, and both lib artifacts must parse as standalone JS (node --check).
+// Post-build artifact sentinels: the client bundle must open with the __ModuleLoader__
+// banner, and both lib artifacts must parse as standalone JS (node --check).
 import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'

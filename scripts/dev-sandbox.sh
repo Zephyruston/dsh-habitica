@@ -20,7 +20,7 @@ fi
 export DSH_HOME="$SANDBOX"
 unset DSH_SESSION_ID DSH_PROFILE >/dev/null 2>&1 || true
 
-$DSH plugin --profile web remove dsh-plugin-template >/dev/null 2>&1 || true
+$DSH plugin --profile web remove dsh-habitica >/dev/null 2>&1 || true
 $DSH plugin --profile web add "$ROOT"
 # `dsh web` IS the web-profile shorthand; passing --profile again is rejected ("select a profile only once").
 # --port 0 lets the OS pick a free port, so the sandbox never fights a running dev instance on the default port.

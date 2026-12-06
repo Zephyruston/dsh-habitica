@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
+import { ServerResponse } from 'node:http'
+import type { IncomingMessage } from 'node:http'
+import { Context } from '@deepseek-ai/cordis'
+import { test } from 'vitest'
+import { API_ROUTE, type HabiticaTask, type HabiticaUser, type TaskInput, type TaskUpdate } from '../../src/shared/habitica'
+import { HabiticaError, type HabiticaApi } from '../../src/host/habitica'
+import { createHabiticaRoute } from '../../src/host/route'
+
+const user: HabiticaUser = {
+  id: 'user-1',
+  name: 'Ada',
+  hp: 40,
+  maxHp: 50,
+  mp: 20,
+  maxMp: 30,
+  xp: 100,
+  toNextLevel: 200,
+  gp: 300,
+  level: 7,
+  characterClass: 'warrior',
+}
+const task: HabiticaTask = {
+  id: 'task-1',
+  text: 'Read',
+  type: 'todo',
+  notes: '',
+  completed: false,
+  priority: 1,
+  value: 0,
+  tags: [],
+}
+
+class FakeClient implements HabiticaApi {
+  readonly calls: string[] = []
+  isConfigured(): boolean {
+    return true
+  }
+  async getUser(): Promise<HabiticaUser> {
+    this.calls.push('getUser')
+    return user
+  }
+  async listTasks(): Promise<HabiticaTask[]> {
+    this.calls.push('listTasks')
+    return [task]
+  }
+  async createTask(input: TaskInput): Promise<HabiticaTask> {
+    this.calls.push(`create:${JSON.stringify(input)}`)
+    return { ...task, ...input }
+  }
+  async updateTask(_id: string, _input: TaskUpdate): Promise<HabiticaTask> {
+    this.calls.push('update')
+    return task
+  }
+  async scoreTask(id: string, direction: 'up' | 'down'): Promise<HabiticaTask> {
+    this.calls.push(`score:${id}:${direction}`)
+    return task
+  }
+}
+
+interface RequestOptions {
+  method?: string
+  url?: string | null
+  body?: string | Buffer
+  headers?: Record<string, string>
+}
+
+function request(options: RequestOptions = {}): IncomingMessage {
+  const req = Object.assign(Readable.from(options.body === undefined ? [] : [options.body]), {
+    method: options.method ?? 'GET',
+    ...(options.url === null ? {} : { url: options.url ?? `${API_ROUTE}/state` }),
+    headers: options.headers ?? {},
+  })
+  return req as IncomingMessage
+}
+
+async function respond(handler: ReturnType<typeof createHabiticaRoute>['handler'], req: IncomingMessage): Promise<{ status: number; body: string }> {
+  let status = 0
+  let body = ''
+  const res = Object.assign(new ServerResponse(req), {
+    end: (chunk?: string) => {
+      status = res.statusCode
+      body = chunk ?? ''
+    },
+  })
+  await handler(req, res)
+  return { status, body }
+}
+
+function authorizedContext(): Context {
+  const ctx = new Context()
+  ctx.provide('connection', { requestRejection: () => undefined })
+  return ctx
+}
+
+test('the state route returns the user and tasks for authorized requests', async () => {
+  const client = new FakeClient()
+  const route = createHabiticaRoute(authorizedContext(), client)
+  const answer = await respond(route.handler, request())
+  assert.equal(answer.status, 200)
+  assert.deepEqual(JSON.parse(answer.body), { configured: true, user, tasks: [task] })
+  assert.deepEqual(client.calls, ['getUser', 'listTasks'])
+})
+
+test('the state route reports setup mode when no client is configured', async () => {
+  const route = createHabiticaRoute(authorizedContext(), undefined)
+  const answer = await respond(route.handler, request())
+  assert.equal(answer.status, 200)
+  assert.deepEqual(JSON.parse(answer.body), { configured: false })
+})
+
+test('task mutations fail clearly when no client is configured', async () => {
+  const route = createHabiticaRoute(authorizedContext(), undefined)
+  const create = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks`,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: 'Read', type: 'todo' }),
+  }))
+  assert.equal(create.status, 503)
+  assert.equal(JSON.parse(create.body).error.code, 'HABITICA_NOT_CONFIGURED')
+  const score = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks/task-1/score`,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ direction: 'up' }),
+  }))
+  assert.equal(score.status, 503)
+  assert.equal(JSON.parse(score.body).error.code, 'HABITICA_NOT_CONFIGURED')
+})
+
+test('the route fails closed without a connection service', async () => {
+  const client = new FakeClient()
+  const route = createHabiticaRoute(new Context(), client)
+  const answer = await respond(route.handler, request())
+  assert.equal(answer.status, 403)
+  assert.deepEqual(client.calls, [])
+})
+
+test('the route fails closed when the connection service has no rejection hook', async () => {
+  const ctx = new Context()
+  ctx.provide('connection', {})
+  const route = createHabiticaRoute(ctx, new FakeClient())
+  const answer = await respond(route.handler, request())
+  assert.equal(answer.status, 403)
+})
+
+test('the route honors the connection service rejection', async () => {
+  const ctx = new Context()
+  ctx.provide('connection', { requestRejection: () => ({ error: 'denied' }) })
+  const route = createHabiticaRoute(ctx, new FakeClient())
+  const answer = await respond(route.handler, request())
+  assert.equal(answer.status, 403)
+  assert.deepEqual(JSON.parse(answer.body), { error: 'denied' })
+})
+
+test('the create route validates JSON and creates a task', async () => {
+  const client = new FakeClient()
+  const route = createHabiticaRoute(authorizedContext(), client)
+  const answer = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks`,
+    headers: { 'content-type': 'application/json; charset=utf-8' },
+    body: JSON.stringify({ text: ' Read ', type: 'daily', notes: 'Chapter one', priority: 2, value: 4 }),
+  }))
+  assert.equal(answer.status, 201)
+  assert.equal(JSON.parse(answer.body).task.text, 'Read')
+  assert.deepEqual(client.calls, ['create:{"text":"Read","type":"daily","notes":"Chapter one","priority":2,"value":4}'])
+})
+
+test('the create route rejects invalid task payloads', async () => {
+  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const answer = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks`,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '', type: 'todo' }),
+  }))
+  assert.equal(answer.status, 400)
+  assert.equal(JSON.parse(answer.body).error.code, 'INVALID_TASK')
+})
+
+test('the body reader rejects wrong content types, invalid JSON, and oversized bodies', async () => {
+  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const wrongType = await respond(route.handler, request({ method: 'POST', url: `${API_ROUTE}/tasks`, body: '{}' }))
+  assert.equal(wrongType.status, 415)
+  const invalidJson = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks`,
+    headers: { 'content-type': 'application/json' },
+    body: '{',
+  }))
+  assert.equal(invalidJson.status, 400)
+  assert.equal(JSON.parse(invalidJson.body).error.code, 'INVALID_JSON')
+  const oversized = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks`,
+    headers: { 'content-type': 'application/json' },
+    body: 'x'.repeat(64 * 1024 + 1),
+  }))
+  assert.equal(oversized.status, 413)
+  const buffered = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks`,
+    headers: { 'content-type': 'application/json' },
+    body: Buffer.from(JSON.stringify({ text: 'Read', type: 'todo' })),
+  }))
+  assert.equal(buffered.status, 201)
+})
+
+test('the score route accepts up and down directions', async () => {
+  const client = new FakeClient()
+  const route = createHabiticaRoute(authorizedContext(), client)
+  for (const direction of ['up', 'down']) {
+    const answer = await respond(route.handler, request({
+      method: 'POST',
+      url: `${API_ROUTE}/tasks/task-1/score`,
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ direction }),
+    }))
+    assert.equal(answer.status, 200)
+  }
+  assert.deepEqual(client.calls, ['score:task-1:up', 'score:task-1:down'])
+})
+
+test('the score route rejects missing or invalid directions', async () => {
+  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  for (const body of ['{}', 'null', '{"direction":"sideways"}']) {
+    const answer = await respond(route.handler, request({
+      method: 'POST',
+      url: `${API_ROUTE}/tasks/task-1/score`,
+      headers: { 'content-type': 'application/json' },
+      body,
+    }))
+    assert.equal(answer.status, 400)
+    assert.equal(JSON.parse(answer.body).error.code, 'INVALID_SCORE')
+  }
+})
+
+test('the route reports method and path errors', async () => {
+  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const stateMethod = await respond(route.handler, request({ method: 'POST' }))
+  assert.equal(stateMethod.status, 405)
+  const taskMethod = await respond(route.handler, request({ method: 'GET', url: `${API_ROUTE}/tasks` }))
+  assert.equal(taskMethod.status, 405)
+  const scoreMethod = await respond(route.handler, request({ method: 'GET', url: `${API_ROUTE}/tasks/task-1/score` }))
+  assert.equal(scoreMethod.status, 405)
+  const missing = await respond(route.handler, request({ url: `${API_ROUTE}/missing` }))
+  assert.equal(missing.status, 404)
+  const noUrl = await respond(route.handler, request({ url: null }))
+  assert.equal(noUrl.status, 404)
+})
+
+test('the route maps Habitica and unexpected failures without leaking details', async () => {
+  const client = new FakeClient()
+  client.getUser = async () => {
+    throw new HabiticaError('upstream failed', 'HABITICA_AUTH')
+  }
+  const route = createHabiticaRoute(authorizedContext(), client)
+  const upstream = await respond(route.handler, request())
+  assert.equal(upstream.status, 502)
+  assert.deepEqual(JSON.parse(upstream.body), { error: { code: 'HABITICA_AUTH', message: 'upstream failed' } })
+  client.getUser = async () => {
+    throw new Error('secret detail')
+  }
+  const internal = await respond(route.handler, request())
+  assert.equal(internal.status, 500)
+  assert.equal(JSON.parse(internal.body).error.message, 'The Habitica plugin failed to handle the request.')
+})

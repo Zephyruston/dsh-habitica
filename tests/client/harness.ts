@@ -51,6 +51,13 @@ export class TestSlots {
 export class TestClientCtx {
   readonly slots = new TestSlots()
   readonly locale = new TestLocale()
+  readonly configForms = {
+    get: (_entryId: string) => ({
+      getSnapshot: () => ({ status: 'unavailable' as const, writable: false }),
+      subscribe: (_listener: () => void) => () => {},
+      mutate: async () => false,
+    }),
+  }
   readonly effects: Array<() => unknown> = []
 
   effect(execute: () => unknown, _label?: string): () => void {
@@ -63,6 +70,7 @@ export class TestClientCtx {
     return {
       slots: this.slots,
       locale: this.locale,
+      configForms: this.configForms,
       effect: (execute: () => unknown, label?: string) => this.effect(execute, label),
     } as unknown as ClientCtx
   }
@@ -116,6 +124,20 @@ export async function typeText(input: Element, value: string): Promise<void> {
   await act(async () => {
     setter.call(input, value)
     input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+export async function selectOption(select: Element, value: string): Promise<void> {
+  assert(select instanceof HTMLSelectElement)
+  await act(async () => {
+    select.value = value
+    select.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+export async function submit(form: Element): Promise<void> {
+  await act(async () => {
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
   })
 }
 

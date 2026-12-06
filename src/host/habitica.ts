@@ -1,0 +1,202 @@
+import { HarnessError } from '@deepseek-ai/dsh-llm'
+import {
+  asRecord,
+  parseHabiticaTask,
+  parseHabiticaTasks,
+  parseHabiticaUser,
+  type HabiticaTask,
+  type HabiticaUser,
+  type ScoreDirection,
+  type TaskInput,
+  type TaskType,
+  type TaskUpdate,
+} from '../shared/habitica'
+import type { Config } from './config'
+
+export interface HabiticaClientConfig {
+  baseUrl: string
+  userId: string
+  apiToken: string
+  clientName: string
+  requestTimeoutMs: number
+}
+
+export interface HabiticaApi {
+  isConfigured(): boolean
+  getUser(signal?: AbortSignal): Promise<HabiticaUser>
+  listTasks(type?: TaskType, signal?: AbortSignal): Promise<HabiticaTask[]>
+  createTask(input: TaskInput, signal?: AbortSignal): Promise<HabiticaTask>
+  updateTask(id: string, input: TaskUpdate, signal?: AbortSignal): Promise<HabiticaTask>
+  scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaTask>
+}
+
+export class HabiticaError extends HarnessError {}
+
+export function normalizeBaseUrl(value: string): string {
+  let url: URL
+  try {
+    url = new URL(value)
+  } catch {
+    throw new Error('Habitica baseUrl must be an absolute HTTP(S) URL.')
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('Habitica baseUrl must use HTTP or HTTPS.')
+  }
+  if (url.username !== '' || url.password !== '' || url.search !== '' || url.hash !== '') {
+    throw new Error('Habitica baseUrl must not contain credentials, a query, or a fragment.')
+  }
+  return url.toString().replace(/\/+$/, '')
+}
+
+function unwrapResponse(payload: unknown): unknown {
+  const response = asRecord(payload)
+  return response?.success === true ? response.data : payload
+}
+
+export class HabiticaClient implements HabiticaApi {
+  private readonly baseUrl: string
+  private readonly userId: string
+  private readonly apiToken: string
+  private readonly clientName: string
+  private readonly timeoutMs: number
+
+  constructor(config: HabiticaClientConfig) {
+    this.baseUrl = normalizeBaseUrl(config.baseUrl)
+    this.userId = config.userId.trim()
+    this.apiToken = config.apiToken.trim()
+    this.clientName = config.clientName.trim()
+    this.timeoutMs = config.requestTimeoutMs
+  }
+
+  isConfigured(): boolean {
+    return this.userId !== '' && this.apiToken !== ''
+  }
+
+  getUser(signal?: AbortSignal): Promise<HabiticaUser> {
+    return this.request('/user', {}, parseHabiticaUser, signal)
+  }
+
+  listTasks(type?: TaskType, signal?: AbortSignal): Promise<HabiticaTask[]> {
+    const path = type === undefined ? '/tasks/user' : `/tasks/user?type=${type}`
+    return this.request(path, {}, parseHabiticaTasks, signal)
+  }
+
+  createTask(input: TaskInput, signal?: AbortSignal): Promise<HabiticaTask> {
+    return this.request('/tasks/user', { method: 'POST', body: JSON.stringify(input) }, parseHabiticaTask, signal)
+  }
+
+  updateTask(id: string, input: TaskUpdate, signal?: AbortSignal): Promise<HabiticaTask> {
+    return this.request(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, parseHabiticaTask, signal)
+  }
+
+  scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaTask> {
+    return this.request(`/tasks/${encodeURIComponent(id)}/score/${direction}`, { method: 'POST' }, parseHabiticaTask, signal)
+  }
+
+  private async request<T>(
+    path: string,
+    init: { method?: string; body?: string },
+    parse: (value: unknown) => T | undefined,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const controller = new AbortController()
+    const abort = (): void => {
+      controller.abort(signal?.reason)
+    }
+    if (signal?.aborted === true) abort()
+    else signal?.addEventListener('abort', abort, { once: true })
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('Habitica request timed out.', 'TimeoutError'))
+    }, this.timeoutMs)
+    try {
+      const headers: Record<string, string> = {
+        'x-api-user': this.userId,
+        'x-api-key': this.apiToken,
+        'x-client': this.clientName,
+      }
+      if (init.body !== undefined) headers['content-type'] = 'application/json'
+      const response = await fetch(`${this.baseUrl}/api/v3${path}`, {
+        method: init.method ?? 'GET',
+        headers,
+        ...(init.body === undefined ? {} : { body: init.body }),
+        signal: controller.signal,
+      })
+      if (!response.ok) throw this.apiError(response.status)
+      let payload: unknown
+      try {
+        payload = await response.json()
+      } catch {
+        throw new HabiticaError('Habitica returned invalid JSON.', 'HABITICA_PROTOCOL')
+      }
+      const parsed = parse(unwrapResponse(payload))
+      if (parsed === undefined) {
+        throw new HabiticaError('Habitica returned an unexpected response shape.', 'HABITICA_PROTOCOL')
+      }
+      return parsed
+    } catch (error) {
+      if (signal?.aborted === true) throw error
+      if (controller.signal.aborted) {
+        throw new HabiticaError('Habitica request timed out.', 'HABITICA_TIMEOUT')
+      }
+      if (error instanceof HabiticaError) throw error
+      throw new HabiticaError('Unable to reach Habitica.', 'HABITICA_NETWORK')
+    } finally {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
+    }
+  }
+
+  private apiError(status: number): HabiticaError {
+    if (status === 401 || status === 403) {
+      return new HabiticaError('Habitica rejected the configured credentials.', 'HABITICA_AUTH')
+    }
+    if (status === 404) return new HabiticaError('Habitica resource was not found.', 'HABITICA_NOT_FOUND')
+    if (status === 429) return new HabiticaError('Habitica rate limit was reached.', 'HABITICA_RATE_LIMIT')
+    return new HabiticaError(`Habitica API request failed with status ${status}.`, 'HABITICA_API')
+  }
+}
+
+export class DynamicHabiticaApi implements HabiticaApi {
+  constructor(private readonly config: Config) {}
+
+  isConfigured(): boolean {
+    return this.config.userId.get().trim() !== '' && this.config.apiToken.get().trim() !== ''
+  }
+
+  async getUser(signal?: AbortSignal): Promise<HabiticaUser> {
+    return await this.client().getUser(signal)
+  }
+
+  async listTasks(type?: TaskType, signal?: AbortSignal): Promise<HabiticaTask[]> {
+    return await this.client().listTasks(type, signal)
+  }
+
+  async createTask(input: TaskInput, signal?: AbortSignal): Promise<HabiticaTask> {
+    return await this.client().createTask(input, signal)
+  }
+
+  async updateTask(id: string, input: TaskUpdate, signal?: AbortSignal): Promise<HabiticaTask> {
+    return await this.client().updateTask(id, input, signal)
+  }
+
+  async scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaTask> {
+    return await this.client().scoreTask(id, direction, signal)
+  }
+
+  private client(): HabiticaClient {
+    if (!this.isConfigured()) {
+      throw new HabiticaError('Habitica userId and apiToken must be configured first.', 'HABITICA_NOT_CONFIGURED')
+    }
+    try {
+      return new HabiticaClient({
+        baseUrl: this.config.baseUrl.get(),
+        userId: this.config.userId.get(),
+        apiToken: this.config.apiToken.get(),
+        clientName: this.config.clientName.get(),
+        requestTimeoutMs: this.config.requestTimeoutMs.get(),
+      })
+    } catch (error) {
+      throw new HabiticaError(error instanceof Error ? error.message : 'Invalid Habitica configuration.', 'HABITICA_CONFIG')
+    }
+  }
+}

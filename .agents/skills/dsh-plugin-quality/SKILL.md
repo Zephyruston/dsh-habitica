@@ -5,7 +5,7 @@ description: dsh 插件的代码质量闸门:提交前跑 check(lint/typecheck/d
 
 # dsh-plugin-quality
 
-质量闸门对齐 dsh 官方体系(deepseek-harness 的 run-gates/verify-*、dsh-context 的 check 闸门)。**任何提交前必须 `pnpm run check` 全绿**——闸门并发执行,日志留在 `.tmp/check-logs/`;绿跑会把 worktree 的 tree-hash 盖进 `.tmp/check.stamp`(60 分钟 TTL),内容未变时直接跳过,`--full` 强制全量重跑;闸门运行期间 worktree 被改动会拒绝盖章。`single-package/` 与 `monorepo/` 各自独立跑。
+质量闸门对齐 dsh 官方体系(deepseek-harness 的 run-gates/verify-*、dsh-context 的 check 闸门)。**任何提交前必须 `pnpm run check` 全绿**——闸门并发执行,日志留在 `.tmp/check-logs/`;绿跑会把 worktree 的 tree-hash 盖进 `.tmp/check.stamp`(60 分钟 TTL),内容未变时直接跳过,`--full` 强制全量重跑;闸门运行期间 worktree 被改动会拒绝盖章。本仓库是单包插件,直接运行 `pnpm run check`。
 
 ## 分层:本地快闸门 vs CI 穷尽门禁
 
@@ -25,7 +25,7 @@ description: dsh 插件的代码质量闸门:提交前跑 check(lint/typecheck/d
 ## 测试策略(写新功能时同步写测试)
 
 - specs 直接 import `src/`,不 import `lib/`,无需先 build。
-- host 侧:起真 cordis `Context` + `ctx.provide` fake service,把插件当真插件启动,断言注册内容与 `fiber.dispose()` 后的逆序清理(范例 `single-package/tests/host/index.spec.ts`)。
+- host 侧:起真 cordis `Context` + `ctx.provide` fake service,把插件当真插件启动,断言注册内容与 `fiber.dispose()` 后的逆序清理(范例 `tests/host/index.spec.ts`)。
 - client 侧:jsdom + 自建 mount/click/typeText kit(范例 `tests/client/harness.ts`)。
 - 纯逻辑抽到 `shared/` 或独立模块再测;不 mock 被测对象本身。与外部服务联调前用 `scripts/dev-sandbox.sh`(隔离 `DSH_HOME` 的沙盒,不碰 `~/.dsh`)。
 
