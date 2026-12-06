@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Plugin Template",
+    "description": "A DeepSeek Harness plugin template: host tool, HTTP route, and client panel in one package."
+  }
+}

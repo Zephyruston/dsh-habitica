@@ -1,0 +1,37 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+      - name: Check the DeepSeek Harness plugin
+        uses: bowenliang123/dsh-plugin-checker@v1
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - run: pnpm run lint
+      - run: pnpm run typecheck
+      - run: pnpm run test
+      - run: pnpm run publint
+      - name: Verify the tag matches package.json
+        run: node scripts/check-release-version.mjs "$GITHUB_REF_NAME"
+      - name: Resolve the dist-tag
+        run: echo "DIST_TAG=$([[ "$GITHUB_REF_NAME" =~ - ]] && echo next || echo latest)" >> "$GITHUB_ENV"
+      - run: npm publish --access public --tag "$DIST_TAG"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
