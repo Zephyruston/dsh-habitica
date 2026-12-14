@@ -57,6 +57,7 @@ test('registers the Habitica tools and prefixed API route', async () => {
   assert.equal(tools.registered.length, 5)
   assert.equal(route.kind, 'prefix')
   assert.equal(route.path, API_ROUTE)
+  assert.equal(route.auth, 'required')
   assert.equal(config.apiToken.get(), 'token-1')
 })
 

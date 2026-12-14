@@ -42,7 +42,7 @@ A DeepSeek Harness plugin for Habitica task management and character stats, with
 
 ### Compatibility
 
-- The plugin must install and work on every supported `@deepseek-ai/dsh` release. `engines.dsh` carries the supported lines; when a new dsh line lands, extend peer ranges and `engines.dsh` as union floors (see dsh-plugin-publish skill).
+- The plugin must install and work on every supported `@deepseek-ai/dsh` release. `compatibility.json` is the source of truth for the supported lines; `engines.dsh`, dsh peer ranges and exact devDependency pins mirror it. Ranges are closed per line, never open-ended. Follow `UPGRADING.md` when a dsh line lands.
 - `@deepseek-ai/*` packages are pinned exactly in devDependencies (their npm `latest` dist-tag is a placeholder — never install it).
 
 ## Commands
@@ -50,9 +50,10 @@ A DeepSeek Harness plugin for Habitica task management and character stats, with
 - `pnpm run check` — the pre-commit gate: lint (oxlint, type-aware) + typecheck (tsc strict) + duplication (jscpd) + coverage (vitest, per-file 100%), concurrent, logs in `.tmp/check-logs/`. A green run stamps the worktree tree hash into `.tmp/check.stamp` (60-minute TTL); unchanged content skips the gate, `--full` forces a rerun, and a worktree edited mid-run refuses the stamp.
 - `pnpm build` — tsdown: host ESM `lib/index.js` + client CJS `lib/client.js` (`window.__ModuleLoader__.load` protocol), then `scripts/check-artifacts.mjs` asserts the banner prefix and `node --check`s both artifacts. `prepack` reruns it, so a packed tarball can never drift from the source.
 - `pnpm run publint` — validates the exact npm publication view (run after build; CI runs it).
+- `pnpm run template:check` — read-only drift report against a template checkout: `UPGRADING.md`, skills, newer `compatibility.json` lines, and local engines/pins/peers/source markers. Pass `--template <path>` or set `DSH_TEMPLATE_HOME`; it never writes.
 - `pnpm run watch` / `pnpm run web` / `pnpm run register` / `pnpm run sandbox` via `scripts/dev-sandbox.sh` — local dev loop against a dsh profile, or an isolated `DSH_HOME` sandbox that never touches `~/.dsh` (see CONTRIBUTING.md).
 - `pnpm run test` — vitest with per-file 100% coverage thresholds; uncovered locations print as `path:line:col`. Uncovered lines are usually dead code to delete, not missing tests to bolt on.
-- `tests/compat/manifest.spec.ts` — the publication lockstep: exact `@deepseek-ai/*` pins, `engines.dsh` line admission, peer/pin agreement, and files-whitelist coverage of every exports target. It goes red when a dsh line changes; fix via the union-floors rules in the dsh-plugin-publish skill.
+- `tests/compat/manifest.spec.ts` — the publication lockstep: exact `@deepseek-ai/*` pins, `engines.dsh` equality with the `compatibility.json` union, peer/pin agreement, probe admission/refusal, per-line source markers in `src/host/route.ts`, and files-whitelist coverage of every exports target. It goes red when a dsh line changes; fix via `UPGRADING.md`.
 
 ## Pre-commit checks
 

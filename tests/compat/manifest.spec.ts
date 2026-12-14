@@ -3,6 +3,21 @@ import { readFileSync } from 'node:fs'
 import { satisfies } from 'semver'
 import { test } from 'vitest'
 
+interface CompatibilityLine {
+  id: string
+  range: string
+  markers: string[]
+}
+
+interface Compatibility {
+  schemaVersion: number
+  lines: CompatibilityLine[]
+  current: string
+  pins: Record<string, string>
+  peers: Record<string, string>
+  probes: { admit: string[]; refuse: string[] }
+}
+
 const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as {
   name: string
   version: string
@@ -15,6 +30,9 @@ const manifest = JSON.parse(readFileSync(new URL('../../package.json', import.me
   dsh: { bundle: { patch: string } }
 }
 
+const compatibility = JSON.parse(readFileSync(new URL('../../compatibility.json', import.meta.url), 'utf8')) as Compatibility
+const union = compatibility.lines.map(line => line.range).join(' || ')
+
 const clean = (path: string): string => path.replace(/^\.\//, '')
 
 const exists = (path: string): boolean => {
@@ -26,6 +44,8 @@ const exists = (path: string): boolean => {
   }
 }
 
+const source = (path: string): string => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+
 test('every @deepseek-ai devDependency is pinned exactly, never a range', () => {
   for (const [name, version] of Object.entries(manifest.devDependencies)) {
     if (!name.startsWith('@deepseek-ai/')) continue
@@ -33,13 +53,30 @@ test('every @deepseek-ai devDependency is pinned exactly, never a range', () => 
   }
 })
 
-test('engines.dsh admits the floor line and its finals, and refuses older and newer lines', () => {
-  const range = manifest.engines.dsh
-  for (const admitted of ['0.2.2-rc.1', '0.2.2-rc.2', '0.2.2-rc.3', '0.2.2-rc.4', '0.2.2-rc.5', '0.2.2', '0.2.3']) {
-    assert.ok(satisfies(admitted, range), `${admitted} must satisfy ${range}`)
+test('compatibility.json is the single source of truth for the supported dsh lines', () => {
+  assert.equal(compatibility.schemaVersion, 1)
+  assert.equal(manifest.engines.dsh, union)
+  assert.ok(compatibility.lines.some(line => line.id === compatibility.current), `${compatibility.current} must name a supported line`)
+  for (const [name, range] of Object.entries(compatibility.peers)) {
+    assert.equal(manifest.peerDependencies[name], range, `${name} peer must equal ${range}`)
   }
-  for (const refused of ['0.1.7', '0.2.0-rc.1', '0.3.0-rc.1', '0.3.0']) {
-    assert.equal(satisfies(refused, range), false, `${refused} must not satisfy ${range}`)
+  for (const [name, pin] of Object.entries(compatibility.pins)) {
+    assert.equal(manifest.devDependencies[name], pin, `${name} must be pinned exactly at ${pin}`)
+  }
+  for (const version of compatibility.probes.admit) {
+    assert.ok(satisfies(version, union), `${version} must satisfy ${union}`)
+  }
+  for (const version of compatibility.probes.refuse) {
+    assert.equal(satisfies(version, union), false, `${version} must not satisfy ${union}`)
+  }
+})
+
+test('the host route carries the source marker for every supported dsh line', () => {
+  const route = source('src/host/route.ts')
+  for (const line of compatibility.lines) {
+    for (const marker of line.markers) {
+      assert.ok(route.includes(marker), `${line.id} marker ${JSON.stringify(marker)} must appear in src/host/route.ts`)
+    }
   }
 })
 
@@ -63,9 +100,9 @@ test('the files whitelist covers every artifact the exports and dsh declarations
     const paths = typeof value === 'string' ? [value] : Object.values(value ?? {})
     for (const entry of paths) {
       const path = typeof entry === 'string' ? entry : (entry as { default?: string; types?: string }).default ?? (entry as { types?: string }).types
-    if (path === undefined || path.includes('*')) continue
-    if (clean(path) === 'package.json') continue
-    assert.ok(whitelisted(clean(path)), `exports target ${path} must be in files`)
+      if (path === undefined || path.includes('*')) continue
+      if (clean(path) === 'package.json') continue
+      assert.ok(whitelisted(clean(path)), `exports target ${path} must be in files`)
     }
   }
   assert.ok(manifest.files.includes(manifest.icon), `icon ${manifest.icon} must be in files`)

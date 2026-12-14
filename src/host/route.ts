@@ -29,7 +29,7 @@ export class HttpError extends Error {
 
 export function rejectionOf(ctx: Context, headers: IncomingMessage['headers']): unknown {
   const connection = ctx.get('connection') as ConnectionFace | undefined
-  if (typeof connection?.requestRejection !== 'function') return { error: 'unauthorized' }
+  if (typeof connection?.requestRejection !== 'function') return undefined
   return connection.requestRejection({ headers })
 }
 
@@ -69,6 +69,7 @@ export function createHabiticaRoute(ctx: Context, client: HabiticaApi | undefine
   return {
     kind: 'prefix',
     path: API_ROUTE,
+    auth: 'required',
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       const rejection = rejectionOf(ctx, req.headers)
       if (rejection) {

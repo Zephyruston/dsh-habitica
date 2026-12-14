@@ -5,7 +5,7 @@ description: dsh 插件的代码质量闸门:提交前跑 check(lint/typecheck/d
 
 # dsh-plugin-quality
 
-质量闸门对齐 dsh 官方体系(deepseek-harness 的 run-gates/verify-*、dsh-context 的 check 闸门)。**任何提交前必须 `pnpm run check` 全绿**——闸门并发执行,日志留在 `.tmp/check-logs/`;绿跑会把 worktree 的 tree-hash 盖进 `.tmp/check.stamp`(60 分钟 TTL),内容未变时直接跳过,`--full` 强制全量重跑;闸门运行期间 worktree 被改动会拒绝盖章。本仓库是单包插件,直接运行 `pnpm run check`。
+质量闸门对齐 dsh 官方体系(deepseek-harness 的 run-gates/verify-*、dsh-context 的 check 闸门)。**任何提交前必须 `pnpm run check` 全绿**——闸门并发执行,日志留在 `.tmp/check-logs/`;绿跑会把 worktree 的 tree-hash 盖进 `.tmp/check.stamp`(60 分钟 TTL),内容未变时直接跳过,`--full` 强制全量重跑;闸门运行期间 worktree 被改动会拒绝盖章。单包与组合包各自独立跑。
 
 ## 分层:本地快闸门 vs CI 穷尽门禁
 
@@ -19,7 +19,7 @@ description: dsh 插件的代码质量闸门:提交前跑 check(lint/typecheck/d
 - **lint**:`pnpm run lint`(oxlint,type-aware)。规则集是官方同款(`.oxlintrc.json`),报错就改代码,不删规则。src 里用到 node 内建类型时,文件头加 `/// <reference types="node" />`(tsgolint 已知局限,官方同款处理)。
 - **typecheck**:tsc strict 拉满(`strict` + `noUncheckedIndexedAccess` + `exactOptionalPropertyTypes` + `verbatimModuleSyntax`,类型导入必须 `import type`)。
 - **duplication**:`pnpm run duplication`(jscpd,`minTokens: 60`)。发现克隆即失败;确需重复的代码块用 `/* jscpd:ignore-start */ ... /* jscpd:ignore-end */` 行内豁免;抽函数永远优于豁免。
-- **manifest**(发布完整性 lockstep):单包是 `tests/compat/manifest.spec.ts`,组合包是 `pnpm run manifest`。强制:`@deepseek-ai/*` devDeps 全部精确 pin(npm 的 `latest` tag 是占位版本);`engines.dsh` 接纳当前线、拒绝旧线与新线 prerelease;peer 与 devDeps pin 一致;`exports`/`dsh.bundle.patch`/`icon` 引用的产物都在 `files` 白名单里;组合包三包版本必须一致。**适配新 dsh 版本线时这里会红,按 dsh-plugin-publish 的 union floors 规则改**。
+- **manifest**(发布完整性 lockstep):单包是 `tests/compat/manifest.spec.ts`,组合包是 `pnpm run manifest`。强制:`@deepseek-ai/*` devDeps 全部精确 pin(npm 的 `latest` tag 是占位版本);`engines.dsh` 严格等于 `compatibility.json` 的闭合分线 union;probes 准入/拒绝正确;peer 与 devDeps pin 一致;每条支持线的源码标记存在(0.2 `requestRejection`、0.3 `auth: 'required'`);`exports`/`dsh.bundle.patch`/`icon` 引用的产物都在 `files` 白名单里;组合包三包版本必须一致。**适配新 dsh 版本线时这里会红,按插件仓库的 `UPGRADING.md` 改**。
 - **test**:单包 vitest **per-file 100% coverage**(阈值在 `vitest.config.ts`,失败时自定义 reporter `scripts/coverage-uncovered-locations.cjs` 打印每个未覆盖点的 `path:line:col`);组合包 `node --test` 直接跑 TS 源。未覆盖的行通常是该删的死代码;确需豁免写在 config exclude 并给理由。i18n 有四重断言:key 集一致 / 无死 key(字典 key 必须被源码引用)/ 无 typo key(`t('...')` 必须存在)/ 占位符逐 locale 一致。
 
 ## 测试策略(写新功能时同步写测试)
@@ -41,4 +41,4 @@ description: dsh 插件的代码质量闸门:提交前跑 check(lint/typecheck/d
 
 ## 兜底
 
-改动完成的标准 = `pnpm run check` 全绿 + 新行为有对应测试 + diff 自查无调试残留。三者缺一,视同未完成。向上规模时对齐官方的进阶门禁:coverage 豁免名单带理由、`verify-package-meta` 式 icon/exports 深检、对真实 dsh 源码的 compat seam 矩阵(参考 dsh-context `tests/compat/`)。
+改动完成的标准 = `pnpm run check` 全绿 + 新行为有对应测试 + diff 自查无调试残留。三者缺一,视同未完成。向上规模时对齐官方的进阶门禁:coverage 豁免名单带理由、`verify-package-meta` 式 icon/exports 深检、对真实 dsh 源码的 compat seam 矩阵(参考 dsh-context `tests/compat/`)。升级 dsh 版本线时以 `compatibility.json` 为契约、按 `UPGRADING.md` 执行。

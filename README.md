@@ -14,7 +14,7 @@
 ## 环境要求
 
 - Node.js 24.9 或更高
-- DeepSeek Harness `0.2.2-rc.1` 及以上 `0.2.x` 版本
+- DeepSeek Harness `0.2.2` 线或 `0.3.0` 线（`0.3` 从 `alpha.1` 起，含 `rc.1` 与终版）
 - 一个 Habitica 账号，或者自建的 Habitica 实例
 
 ## 安装
@@ -36,6 +36,12 @@ dsh web --no-open
 ```sh
 dsh plugin --profile web remove dsh-habitica
 ```
+
+## 支持的 dsh 版本线
+
+`compatibility.json` 是支持的 dsh 版本的唯一事实源：分线范围、精确钉版、peer 范围和源码标记都由它校验。当前支持 `0.2.2` 线与 `0.3.0` 线；`engines.dsh` 是两条闭合区间的并集，不会声称支持未测试的版本线。
+
+升级或新增 dsh 版本线时按 [UPGRADING.md](UPGRADING.md) 执行；`pnpm run check` 的 compat 闸门会拒绝开区间、钉版不符、peer 不一致或缺少源码标记的改动。升级前先跑 `pnpm run template:check -- --template <模板仓库路径>` 只读检查模板受管文件是否漂移。
 
 ## 配置实际 Habitica 账号
 

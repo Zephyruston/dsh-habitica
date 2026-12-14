@@ -5,7 +5,7 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 
 # dsh-plugin-dev
 
-开发 DeepSeek Harness (dsh) 插件。本仓库是 `dsh-habitica` 单包插件,包含 host、client、model tools 和 HTTP routes。改动插件代码前,先读 `AGENTS.md`。
+开发 DeepSeek Harness (dsh) 插件。单包形态是 host + client + tool 同包,组合包形态是根 bundle + 子包。改动任何插件代码前,先读仓库根的 `AGENTS.md`;支持的 dsh 版本线和源码标记以 `compatibility.json` 为准,新增线按 `UPGRADING.md`。
 
 ## 第一步:确定插件类型(新建时先问,不要猜)
 
@@ -28,7 +28,7 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 - 向**别人声明**的槽贡献内容必须 `ctx.slots.inject('槽名', ...)`,不能裸 register
 
 **3. 接入外部** —— 把外部世界带进 harness
-- HTTP API / 独立应用:`inject: ['webServer']` + `ctx.webServer.register({ kind: 'prefix', path, handler })`;每个请求先过 `connection.requestRejection({ headers })` 鉴权,失败 fail-closed 返回 403(范例 `src/host/route.ts`);POST + buffered body 走 `ctx.get('connection').fetch.register`(dsh-context 的 14 条 API 范式)
+- HTTP API / 独立应用:`inject: ['webServer']` + `ctx.webServer.register({ kind: 'prefix', path, auth: 'required', handler })`;dsh 0.3 起鉴权在路由上声明(`'required'` 默认 / `'anonymous'` / `'deny'`,也可传函数),未通过则在 handler 之前被拒,handler 可选接收 `peer` 参数;0.2.x 没有该字段,继续用 `ctx.get('connection').requestRejection({ headers })` fail-closed(范例 `src/host/route.ts` 两条线都兼容);POST + buffered body 走 `ctx.get('connection').fetch.register`(dsh-context 的 14 条 API 范式)
 - 协议驱动(别的客户端接进来):经 `agents` 创建/恢复 agent,把协议请求映射为 `followup()`/`cancel()`(ACP stdio 模式,上游 packages/acp 是完整样本)
 - 新模型 provider:`ctx.llm.registerAdapter(providers, adapter)`(LlmAdapter 子类)
 
@@ -45,7 +45,7 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 - **斜杠命令/输入触发**:client `inputTriggers.registerSource({ trigger: '/', name: '命令名' })`(dsh-context 的 `/context` 范式)
 - **多语言**:`ctx.locale.register(命名空间, { en: {...}, zh: {...} })` + `ctx.locale.bind`;zh/en 是源语言,必须有测试保证各语言 key 集一致
 
-### 真实样本对照（外部参考，按需查阅）
+### 真实样本对照(本地有 `reference/` 时,动手前值得开箱读)
 
 | 样本 | 能力组合 |
 |---|---|
@@ -58,8 +58,8 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 
 | 需求 | 形态 | 范例 |
 |---|---|---|
-| 单包能装下的全形态(host + client + tool) | 当前仓库 | `src/host/` + `src/client/` |
-| 多个子插件组合发布,或大插件按功能拆包(重 UI/多面板/服务+面板分离) | 组合包 | `packages/host` + `packages/panel`;agentero 是 1+4 范例 |
+| 单包能装下的全形态(host + client + tool) | 单包仓库根 | `src/host/` + `src/client/` |
+| 多个子插件组合发布,或大插件按功能拆包(重 UI/多面板/服务+面板分离) | 组合包仓库根 | `packages/host` + `packages/panel`;agentero 是 1+4 范例 |
 | 纯 host(工具/钩子/接入,无界面) | 单包,删掉 `src/client/` 与 `dsh.client` 声明 | — |
 
 不新建插件时跳过本节,直接用仓库已有结构。
@@ -79,7 +79,7 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 
 ## 注册细节铁律
 
-类型选型见第一步;这里只放容易踩坑的注册细节(范例见 `src/host/`):
+类型选型见第一步;这里只放容易踩坑的注册细节(范例见仓库根的 `src/host/`):
 
 - **model tool**:`ctx.tools.register(defineTool({ name, description, parameters, output: { schema, render }, execute }))`。`render(args, value)` 第二参才是返回值;description 写清路径约定与去重规则;结果截断防上下文爆炸。错误契约(dsh ≥0.2.2-rc.2):预期失败抛带稳定 `code` 的 `HarnessError` 子类——registry 只对它保留 `error.name`/`error.code`,普通 `Error` 一律归为未分类失败;DSL 没表达的参数约束手检后抛 `ToolArgsError`;取消时让 `exec.signal` 的 reason(或依赖抛出的 `AbortError`)原样传播,不要换成别的 `Error`。类与码表见官方 `dsh-error-handling` skill。
 - **一切注册都是 effect**:所有注册与监听包在 `ctx.effect(() => 注册, '标签')` 里,`ctx.on(...)` 的监听器同理——插件卸载时自动逆序清理;需要手动清理的资源(网络连接等)在 effect 里返回 disposer。
@@ -103,7 +103,7 @@ DSH_HOME="$PWD/.tmp/dsh-home" dsh web --patch ./dev.patch.yml --no-open --port 0
 ```yaml
 - insert:
     - id: dsh-habitica
-      name: /绝对路径/到/dsh-habitica/src/host/index.ts
+      name: /绝对路径/到/仓库根/src/host/index.ts
 ```
 
 **例外**:仅当用户明确要求"装进我的 dsh web"时,才用 `pnpm run register`(写真实 `~/.dsh/profiles/web/`)+ `pnpm run web`——这两条会把开发中的插件加载进用户日常使用的 web,不得默认走。
@@ -111,5 +111,5 @@ DSH_HOME="$PWD/.tmp/dsh-home" dsh web --patch ./dev.patch.yml --no-open --port 0
 ## 硬边界
 
 - 不把本机绝对路径写进会提交的 `cordis.patch.yml`;sandbox 里需要的本机 patch 配置写 `.tmp/dsh-home/profiles/web/cordis.patch.yml`(`.tmp/` 已 gitignore,不会进库)。
-- 依赖钉版:`@deepseek-ai/*` 在 devDependencies 里精确 pin(如 `0.2.2-rc.1`),运行时需要的再进 peerDependencies;npm 上这些包的 `latest` tag 是占位版本,绝不能装 `latest`。
+- 依赖钉版:`@deepseek-ai/*` 在 devDependencies 里精确 pin(如 `0.3.0-rc.1`;cordis/schemastery 跟随 dsh 该版本的依赖声明,如 `4.2.0` / `3.20.0`),运行时需要的再进 peerDependencies;npm 上这些子包的 `latest`/`next` tag 可能滞后,绝不能装 `latest`,要用 `npm view <pkg> versions` 确认真实版本。支持的线和精确钉版统一写在 `compatibility.json`,compat 闸门会校验。
 - 改完代码提交前走 dsh-plugin-quality 的 check 闸门,全绿才算完成。

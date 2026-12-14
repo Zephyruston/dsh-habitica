@@ -130,23 +130,23 @@ test('task mutations fail clearly when no client is configured', async () => {
   assert.equal(JSON.parse(score.body).error.code, 'HABITICA_NOT_CONFIGURED')
 })
 
-test('the route fails closed without a connection service', async () => {
+test('the handler runs on dsh 0.3, where the WebServer already admitted the request', async () => {
   const client = new FakeClient()
   const route = createHabiticaRoute(new Context(), client)
   const answer = await respond(route.handler, request())
-  assert.equal(answer.status, 403)
-  assert.deepEqual(client.calls, [])
+  assert.equal(answer.status, 200)
+  assert.deepEqual(client.calls, ['getUser', 'listTasks'])
 })
 
-test('the route fails closed when the connection service has no rejection hook', async () => {
+test('the handler still runs when the connection service has no rejection hook', async () => {
   const ctx = new Context()
   ctx.provide('connection', {})
   const route = createHabiticaRoute(ctx, new FakeClient())
   const answer = await respond(route.handler, request())
-  assert.equal(answer.status, 403)
+  assert.equal(answer.status, 200)
 })
 
-test('the route honors the connection service rejection', async () => {
+test('the route still honors the dsh 0.2 connection service rejection', async () => {
   const ctx = new Context()
   ctx.provide('connection', { requestRejection: () => ({ error: 'denied' }) })
   const route = createHabiticaRoute(ctx, new FakeClient())

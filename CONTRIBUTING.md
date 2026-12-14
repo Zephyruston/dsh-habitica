@@ -6,7 +6,7 @@ This document describes how to develop, test, and release `dsh-habitica`.
 
 - Node.js 24.9 or newer
 - pnpm 12.18.0
-- DeepSeek Harness CLI for sandbox or profile testing
+- DeepSeek Harness CLI for sandbox or profile testing; the plugin supports the `0.2.2` and `0.3.0` lines
 
 ## Architecture
 
@@ -40,9 +40,12 @@ pnpm run typecheck
 pnpm run duplication
 pnpm run check
 pnpm run publint
+pnpm run template:check -- --template <模板仓库路径>
 ```
 
 Host tests use a real Cordis `Context` with fake tool and web-server services. Client tests use jsdom and the local React harness. Coverage is enforced at 100% per source file.
+
+`tests/compat/manifest.spec.ts` is the publication lockstep: exact `@deepseek-ai/*` pins, `engines.dsh` equality with the `compatibility.json` union, peer/pin agreement, probe admission/refusal, per-line source markers in `src/host/route.ts`, and files-whitelist coverage. When a dsh line changes, follow [UPGRADING.md](UPGRADING.md); `pnpm run template:check` reports template-managed drift without writing.
 
 ## Registration
 

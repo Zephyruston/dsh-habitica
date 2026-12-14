@@ -7,7 +7,7 @@
   "type": "module",
   "engines": {
     "node": ">=24.9.0",
-    "dsh": ">=0.2.2-rc.1 <0.3.0"
+    "dsh": ">=0.2.2-rc.1 <0.3.0 || >=0.3.0-alpha.1 <0.4.0"
   },
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -43,8 +43,9 @@
     "publint": "publint",
     "test": "vitest run --coverage",
     "check": "node scripts/run-bash.mjs scripts/check.sh",
+    "template:check": "node scripts/template-check.mjs",
     "release": "node scripts/run-bash.mjs scripts/publish.sh",
-    "prepare": "lefthook install && tsdown",
+    "prepare": "lefthook install || true && tsdown",
     "prepack": "tsdown && node scripts/check-artifacts.mjs"
   },
   "dsh": {
@@ -66,18 +67,18 @@
   ],
   "license": "MIT",
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.1.0",
-    "@deepseek-ai/dsh-host-webserver": ">=0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.3.0",
-    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1",
-    "@deepseek-ai/schemastery": "~3.19.0"
+    "@deepseek-ai/cordis": "~4.1.0 || ~4.2.0-alpha.4",
+    "@deepseek-ai/dsh-host-webserver": ">=0.2.2-rc.1 <0.3.0 || >=0.3.0-alpha.1 <0.4.0",
+    "@deepseek-ai/dsh-llm": ">=0.2.2-rc.1 <0.3.0 || >=0.3.0-alpha.1 <0.4.0",
+    "@deepseek-ai/dsh-tools": ">=0.2.2-rc.1 <0.3.0 || >=0.3.0-alpha.1 <0.4.0",
+    "@deepseek-ai/schemastery": "~3.19.0 || ~3.20.0-alpha.4"
   },
   "devDependencies": {
-    "@deepseek-ai/cordis": "4.1.0",
-    "@deepseek-ai/dsh-host-webserver": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-llm": "0.2.2-rc.1",
-    "@deepseek-ai/dsh-tools": "0.2.2-rc.1",
-    "@deepseek-ai/schemastery": "3.19.0",
+    "@deepseek-ai/cordis": "4.2.0",
+    "@deepseek-ai/dsh-host-webserver": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-llm": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
+    "@deepseek-ai/schemastery": "3.20.0",
     "@types/node": "^24.10.1",
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",

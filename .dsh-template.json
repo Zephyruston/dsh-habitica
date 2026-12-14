@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "template": "single",
+  "templateDir": "single-package",
+  "source": {
+    "repository": "https://github.com/Zephyruston/dsh-plugin-template.git",
+    "baseCommit": "a7afc5b6c248ac17854fa65ec068645e4dd98932",
+    "baseTag": "dsh-v0.3.0-rc.1",
+    "dirty": false
+  },
+  "generatedAt": "2026-12-14T03:49:15Z",
+  "replacements": [
+    {
+      "from": "dsh-plugin-template",
+      "to": "dsh-habitica"
+    }
+  ],
+  "skills": {
+    "dsh-plugin-dev": "c8762a7ec5528815e20042f6bafe980046106686095a2260fa673c1283cd00ae",
+    "dsh-plugin-publish": "6e3f5393ab7afbab3be0d312e99328059d7ec21537627437cb3ff5265c6fcd1e",
+    "dsh-plugin-quality": "e39682237cbc2aa6e0ef4843680fc78c9e0ffe84600c039b8e6f64084b205d0f"
+  }
+}
