@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { ToolArgsError, type ToolDefinition, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { test } from 'vitest'
 import type { HabiticaTask, HabiticaUser, TaskInput, TaskUpdate } from '../../src/shared/habitica'
-import type { HabiticaApi } from '../../src/host/habitica'
+import type { HabiticaApi, HabiticaScoreResult } from '../../src/host/habitica'
 import { createHabiticaTools } from '../../src/host/tools'
 
 const user: HabiticaUser = {
@@ -32,13 +32,14 @@ const task: HabiticaTask = {
 class FakeClient implements HabiticaApi {
   readonly calls: Array<{ method: string; args: unknown[]; signal?: AbortSignal }> = []
   tasks: HabiticaTask[] = [task]
+  needsCron = false
 
   isConfigured(): boolean {
     return true
   }
   async getUser(signal?: AbortSignal): Promise<HabiticaUser> {
     this.calls.push({ method: 'getUser', args: [], ...(signal === undefined ? {} : { signal }) })
-    return user
+    return this.needsCron ? { ...user, needsCron: true } : user
   }
   async listTasks(type?: 'habit' | 'daily' | 'todo' | 'reward', signal?: AbortSignal): Promise<HabiticaTask[]> {
     this.calls.push({ method: 'listTasks', args: type === undefined ? [] : [type], ...(signal === undefined ? {} : { signal }) })
@@ -52,9 +53,13 @@ class FakeClient implements HabiticaApi {
     this.calls.push({ method: 'updateTask', args: [id, input], ...(signal === undefined ? {} : { signal }) })
     return { ...task, ...input }
   }
-  async scoreTask(id: string, direction: 'up' | 'down', signal?: AbortSignal): Promise<HabiticaTask> {
+  async scoreTask(id: string, direction: 'up' | 'down', signal?: AbortSignal): Promise<HabiticaScoreResult> {
     this.calls.push({ method: 'scoreTask', args: [id, direction], ...(signal === undefined ? {} : { signal }) })
-    return task
+    return { delta: 2 }
+  }
+  async cron(signal?: AbortSignal): Promise<void> {
+    this.calls.push({ method: 'cron', args: [], ...(signal === undefined ? {} : { signal }) })
+    this.needsCron = false
   }
 }
 
@@ -96,7 +101,7 @@ test('the list tool filters tasks and truncates large results', async () => {
   const value = JSON.parse(await definition.execute({ type: 'daily' }, exec()) as string) as { tasks: HabiticaTask[]; truncated: boolean }
   assert.equal(value.tasks.length, 2)
   assert.equal(value.truncated, true)
-  assert.deepEqual(client.calls[0]?.args, ['daily'])
+  assert.deepEqual(client.calls.find(call => call.method === 'listTasks')?.args, ['daily'])
   client.tasks = client.tasks.slice(0, 2)
   const complete = JSON.parse(await definition.execute({}, exec()) as string) as { truncated: boolean }
   assert.equal(complete.truncated, false)
@@ -124,6 +129,23 @@ test('the update tool requires a field and rejects blank text', async () => {
 test('the score tool forwards the task ID and direction', async () => {
   const client = new FakeClient()
   const definition = tool(createHabiticaTools(client, () => 100), 'habitica_score_task')
-  await definition.execute({ id: 'task-1', direction: 'down' }, exec())
-  assert.deepEqual(client.calls[0]?.args, ['task-1', 'down'])
+  const value = await definition.execute({ id: 'task-1', direction: 'down' }, exec())
+  assert.deepEqual(client.calls.find(call => call.method === 'scoreTask')?.args, ['task-1', 'down'])
+  assert.deepEqual(JSON.parse(value as string), { delta: 2 })
+})
+
+test('the read and score tools run cron when Habitica reports a missed day', async () => {
+  const client = new FakeClient()
+  const tools = createHabiticaTools(client, () => 100)
+  client.needsCron = true
+  await tool(tools, 'habitica_get_user').execute({}, exec())
+  assert.deepEqual(client.calls.map(call => call.method), ['getUser', 'cron', 'getUser'])
+  client.calls.length = 0
+  client.needsCron = true
+  await tool(tools, 'habitica_list_tasks').execute({}, exec())
+  assert.deepEqual(client.calls.map(call => call.method), ['getUser', 'cron', 'listTasks'])
+  client.calls.length = 0
+  client.needsCron = true
+  await tool(tools, 'habitica_score_task').execute({ id: 'task-1', direction: 'up' }, exec())
+  assert.deepEqual(client.calls.map(call => call.method), ['getUser', 'cron', 'scoreTask'])
 })

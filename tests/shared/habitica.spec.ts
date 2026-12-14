@@ -7,12 +7,16 @@ import {
   parseHabiticaTask,
   parseHabiticaTasks,
   parseHabiticaUser,
+  nextDailyResetDelay,
   parsePanelResponse,
   parsePanelState,
   parseScoreDirection,
   parseTaskInput,
   parseTaskType,
   parseTaskUpdate,
+  replacePanelTask,
+  type HabiticaTask,
+  type HabiticaUser,
 } from '../../src/shared/habitica'
 
 test('record and scalar guards reject non-matching values', () => {
@@ -123,6 +127,69 @@ test('users reject malformed values', () => {
   assert.equal(parseHabiticaUser(null), undefined)
   assert.equal(parseHabiticaUser({ profile: { name: 'Ada' }, stats: {} }), undefined)
   assert.equal(parseHabiticaUser({ _id: 'user-1', stats: {} }), undefined)
+})
+
+test('users expose cron needs and valid day-start preferences', () => {
+  const parsed = parseHabiticaUser({
+    _id: 'user-1',
+    profile: { name: 'Ada' },
+    stats: {},
+    needsCron: true,
+    preferences: { dayStart: 4, timezoneOffset: -480 },
+  })
+  assert.equal(parsed?.needsCron, true)
+  assert.equal(parsed?.dayStart, 4)
+  assert.equal(parsed?.timezoneOffset, -480)
+})
+
+test('users omit false cron needs and invalid preferences', () => {
+  const parsed = parseHabiticaUser({
+    _id: 'user-1',
+    profile: { name: 'Ada' },
+    stats: {},
+    needsCron: false,
+    preferences: { dayStart: 24, timezoneOffset: 'east' },
+  })
+  assert.equal(parsed?.needsCron, undefined)
+  assert.equal(parsed?.dayStart, undefined)
+  assert.equal(parsed?.timezoneOffset, undefined)
+})
+
+test('daily reset delays target the configured Habitica day start', () => {
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T23:59:00Z'), 0, 0), 60_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T02:00:00Z'), 4, 0), 2 * 3_600_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T00:00:00Z'), 0, 0), 24 * 3_600_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T00:01:00Z'), 0, 0), 24 * 3_600_000 - 60_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T12:00:00Z'), 4, 0), 16 * 3_600_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T12:00:00Z'), 4, -480), 8 * 3_600_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T12:00:00Z'), 4, 300), 21 * 3_600_000)
+  assert.equal(nextDailyResetDelay(Date.parse('2026-12-14T12:00:00Z'), 28, 0), 16 * 3_600_000)
+})
+
+test('panel task replacement updates configured panels only', () => {
+  const user: HabiticaUser = {
+    id: 'user-1',
+    name: 'Ada',
+    hp: 0,
+    maxHp: 0,
+    mp: 0,
+    maxMp: 0,
+    xp: 0,
+    toNextLevel: 0,
+    gp: 0,
+    level: 1,
+    characterClass: '',
+  }
+  const task: HabiticaTask = { id: 'task-1', text: 'Read', type: 'todo', notes: '', completed: false, priority: 1, value: 0, tags: [] }
+  const other: HabiticaTask = { ...task, id: 'task-2' }
+  const updated: HabiticaTask = { ...task, completed: true }
+  assert.equal(replacePanelTask(null, updated), null)
+  assert.deepEqual(replacePanelTask({ configured: false }, updated), { configured: false })
+  assert.deepEqual(replacePanelTask({ configured: true, user, tasks: [task, other] }, updated), {
+    configured: true,
+    user,
+    tasks: [updated, other],
+  })
 })
 
 test('task lists and panel state validate every item', () => {

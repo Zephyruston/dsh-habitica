@@ -3,7 +3,9 @@ import {
   API_ROUTE,
   asRecord,
   asString,
+  nextDailyResetDelay,
   parsePanelResponse,
+  replacePanelTask,
   type HabiticaTask,
   type PanelResponse,
   type ScoreDirection,
@@ -16,6 +18,8 @@ export type Translator = (key: string, params?: Record<string, string | number>)
 export interface PanelProps {
   t: Translator
 }
+
+const RESET_REFRESH_MARGIN_MS = 5_000
 
 type TaskFilter = 'all' | 'open' | 'completed' | 'dated'
 type ColumnType = 'habit' | 'daily' | 'todo'
@@ -263,6 +267,7 @@ export function HabiticaPanel(props: PanelProps) {
   const { t } = props
   const id = useId()
   const active = useRef(true)
+  const loadId = useRef(0)
   const [state, setState] = useState<PanelResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<PanelError | null>(null)
@@ -271,20 +276,21 @@ export function HabiticaPanel(props: PanelProps) {
   const [creatingType, setCreatingType] = useState<TaskType | null>(null)
   const [pendingId, setPendingId] = useState<string | null>(null)
 
-  const loadState = useCallback(async (signal?: AbortSignal) => {
+  const loadState = useCallback(async (signal?: AbortSignal, keepError = false) => {
+    const currentLoad = ++loadId.current
     setLoading(true)
-    setError(null)
+    if (!keepError) setError(null)
     try {
       const response = await fetch(`${API_ROUTE}/state`, signal === undefined ? {} : { signal })
       await ensureOk(response)
       const payload: unknown = await response.json()
       const parsed = parsePanelResponse(payload)
       if (parsed === undefined) throw new Error('malformed state')
-      if (active.current && signal?.aborted !== true) setState(parsed)
+      if (active.current && signal?.aborted !== true && currentLoad === loadId.current) setState(parsed)
     } catch (error) {
-      if (active.current && signal?.aborted !== true) setError(panelErrorOf(error))
+      if (active.current && signal?.aborted !== true && currentLoad === loadId.current) setError(panelErrorOf(error))
     } finally {
-      if (active.current && signal?.aborted !== true) setLoading(false)
+      if (active.current && signal?.aborted !== true && currentLoad === loadId.current) setLoading(false)
     }
   }, [])
 
@@ -296,6 +302,38 @@ export function HabiticaPanel(props: PanelProps) {
     return () => {
       active.current = false
       controller.abort()
+    }
+  }, [loadState])
+
+  useEffect(() => {
+    if (state?.configured !== true) return
+    const dayStart = state.user.dayStart ?? 0
+    const timezoneOffset = state.user.timezoneOffset ?? new Date().getTimezoneOffset()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let cancelled = false
+    const schedule = (): void => {
+      timer = setTimeout(() => {
+        void loadState().then(() => {
+          if (!cancelled) schedule()
+        })
+      }, nextDailyResetDelay(Date.now(), dayStart, timezoneOffset) + RESET_REFRESH_MARGIN_MS)
+    }
+    schedule()
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [loadState, state])
+
+  useEffect(() => {
+    const refresh = (): void => {
+      if (document.visibilityState === 'visible') void loadState()
+    }
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
     }
   }, [loadState])
 
@@ -326,6 +364,9 @@ export function HabiticaPanel(props: PanelProps) {
     if (pendingId !== null || loading) return
     setPendingId(task.id)
     setError(null)
+    if (task.type === 'daily' || task.type === 'todo') {
+      setState(current => replacePanelTask(current, { ...task, completed: direction === 'up' }))
+    }
     try {
       const response = await fetch(`${API_ROUTE}/tasks/${encodeURIComponent(task.id)}/score`, {
         method: 'POST',
@@ -336,7 +377,10 @@ export function HabiticaPanel(props: PanelProps) {
       if (!active.current) return
       await loadState()
     } catch (error) {
-      if (active.current) setError(panelErrorOf(error))
+      if (active.current) {
+        setError(panelErrorOf(error))
+        await loadState(undefined, true)
+      }
     } finally {
       if (active.current) setPendingId(null)
     }

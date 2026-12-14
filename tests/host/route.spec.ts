@@ -5,7 +5,7 @@ import type { IncomingMessage } from 'node:http'
 import { Context } from '@deepseek-ai/cordis'
 import { test } from 'vitest'
 import { API_ROUTE, type HabiticaTask, type HabiticaUser, type TaskInput, type TaskUpdate } from '../../src/shared/habitica'
-import { HabiticaError, type HabiticaApi } from '../../src/host/habitica'
+import { HabiticaError, type HabiticaApi, type HabiticaScoreResult } from '../../src/host/habitica'
 import { createHabiticaRoute } from '../../src/host/route'
 
 const user: HabiticaUser = {
@@ -31,19 +31,23 @@ const task: HabiticaTask = {
   value: 0,
   tags: [],
 }
+const scoreResult: HabiticaScoreResult = { delta: 2, hp: 40 }
 
 class FakeClient implements HabiticaApi {
   readonly calls: string[] = []
+  needsCron = false
+  postCronUser: HabiticaUser = user
+  postCronTasks: HabiticaTask[] = [task]
   isConfigured(): boolean {
     return true
   }
   async getUser(): Promise<HabiticaUser> {
     this.calls.push('getUser')
-    return user
+    return this.needsCron ? { ...user, needsCron: true } : this.postCronUser
   }
   async listTasks(): Promise<HabiticaTask[]> {
     this.calls.push('listTasks')
-    return [task]
+    return this.needsCron ? [task] : this.postCronTasks
   }
   async createTask(input: TaskInput): Promise<HabiticaTask> {
     this.calls.push(`create:${JSON.stringify(input)}`)
@@ -53,9 +57,13 @@ class FakeClient implements HabiticaApi {
     this.calls.push('update')
     return task
   }
-  async scoreTask(id: string, direction: 'up' | 'down'): Promise<HabiticaTask> {
+  async scoreTask(id: string, direction: 'up' | 'down'): Promise<HabiticaScoreResult> {
     this.calls.push(`score:${id}:${direction}`)
-    return task
+    return scoreResult
+  }
+  async cron(): Promise<void> {
+    this.calls.push('cron')
+    this.needsCron = false
   }
 }
 
@@ -108,6 +116,18 @@ test('the state route reports setup mode when no client is configured', async ()
   const answer = await respond(route.handler, request())
   assert.equal(answer.status, 200)
   assert.deepEqual(JSON.parse(answer.body), { configured: false })
+})
+
+test('the state route runs cron before returning a missed-day state', async () => {
+  const client = new FakeClient()
+  client.needsCron = true
+  client.postCronUser = { ...user, hp: 35 }
+  client.postCronTasks = [{ ...task, completed: false }]
+  const route = createHabiticaRoute(authorizedContext(), client)
+  const answer = await respond(route.handler, request())
+  assert.equal(answer.status, 200)
+  assert.deepEqual(JSON.parse(answer.body), { configured: true, user: client.postCronUser, tasks: client.postCronTasks })
+  assert.deepEqual(client.calls, ['getUser', 'listTasks', 'cron', 'getUser', 'listTasks'])
 })
 
 test('task mutations fail clearly when no client is configured', async () => {
@@ -220,8 +240,23 @@ test('the score route accepts up and down directions', async () => {
       body: JSON.stringify({ direction }),
     }))
     assert.equal(answer.status, 200)
+    assert.deepEqual(JSON.parse(answer.body), { result: scoreResult })
   }
-  assert.deepEqual(client.calls, ['score:task-1:up', 'score:task-1:down'])
+  assert.deepEqual(client.calls, ['getUser', 'score:task-1:up', 'getUser', 'score:task-1:down'])
+})
+
+test('the score route runs cron before scoring a missed-day state', async () => {
+  const client = new FakeClient()
+  client.needsCron = true
+  const route = createHabiticaRoute(authorizedContext(), client)
+  const answer = await respond(route.handler, request({
+    method: 'POST',
+    url: `${API_ROUTE}/tasks/task-1/score`,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ direction: 'up' }),
+  }))
+  assert.equal(answer.status, 200)
+  assert.deepEqual(client.calls, ['getUser', 'cron', 'score:task-1:up'])
 })
 
 test('the score route rejects missing or invalid directions', async () => {

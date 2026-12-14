@@ -7,9 +7,8 @@ import {
   asRecord,
   parseScoreDirection,
   parseTaskInput,
-  type PanelState,
 } from '../shared/habitica'
-import { HabiticaError, type HabiticaApi } from './habitica'
+import { HabiticaError, ensureHabiticaCron, readHabiticaState, type HabiticaApi } from './habitica'
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -101,8 +100,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, client: Habitic
       sendJson(res, 200, { configured: false })
       return
     }
-    const [user, tasks] = await Promise.all([client.getUser(), client.listTasks()])
-    const state: PanelState = { user, tasks }
+    const state = await readHabiticaState(client)
     sendJson(res, 200, { configured: true, ...state })
     return
   }
@@ -123,7 +121,8 @@ async function handle(req: IncomingMessage, res: ServerResponse, client: Habitic
     if (id === undefined || direction === undefined) {
       throw new HttpError(400, 'INVALID_SCORE', 'A task ID and up or down direction are required.')
     }
-    sendJson(res, 200, { task: await client.scoreTask(id, direction) })
+    await ensureHabiticaCron(client)
+    sendJson(res, 200, { result: await client.scoreTask(id, direction) })
     return
   }
   if ((path === '/state' && req.method !== 'GET') || (path === '/tasks' && req.method !== 'POST')) {

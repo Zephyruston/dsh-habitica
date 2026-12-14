@@ -73,6 +73,7 @@ function taskForm(container: HTMLElement, type: TaskType): Element {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 test('shows loading first, injects styles once, and renders Habitica-style columns', async () => {
@@ -296,7 +297,7 @@ test('scores habits up and down and toggles daily or todo completion', async () 
   const calls: Array<{ input: string; init?: RequestInit }> = []
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     calls.push({ input: String(input), ...(init === undefined ? {} : { init }) })
-    return response(init?.method === 'POST' ? { task: state.tasks[0] } : state)
+    return response(init?.method === 'POST' ? { delta: 2 } : state)
   })
   const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
   const habitUp = query(m.container, '[aria-label="Score up: Meditate"]')
@@ -316,6 +317,54 @@ test('scores habits up and down and toggles daily or todo completion', async () 
   assert.equal(posts[2]?.init?.body, JSON.stringify({ direction: 'up' }))
   assert.equal(posts[3]?.input, `${API_ROUTE}/tasks/daily-1/score`)
   assert.equal(posts[3]?.init?.body, JSON.stringify({ direction: 'down' }))
+  await m.unmount()
+})
+
+test('updates the clicked daily immediately and keeps it after the reload', async () => {
+  const post = deferred<Response>()
+  const reload = deferred<Response>()
+  let calls = 0
+  vi.stubGlobal('fetch', async (_input: string | URL | Request, init?: RequestInit) => {
+    calls += 1
+    if (init?.method === 'POST') return post.promise
+    return calls === 1 ? response(state) : reload.promise
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  const check = query(m.container, '[aria-label="Score up: Exercise"]')
+  assert.ok(check !== null)
+  assert.equal(check.getAttribute('aria-pressed'), 'false')
+  await click(check)
+  assert.equal(check.getAttribute('aria-pressed'), 'true')
+  const target = state.tasks.find(task => task.id === 'daily-2')
+  assert.ok(target !== undefined)
+  const updated = { ...target, completed: true }
+  await act(async () => {
+    post.resolve(response({ delta: 2 }))
+  })
+  assert.equal(check.getAttribute('aria-pressed'), 'true')
+  await act(async () => {
+    reload.resolve(response({ ...state, tasks: state.tasks.map(task => task.id === updated.id ? updated : task) }))
+  })
+  assert.equal(check.getAttribute('aria-pressed'), 'true')
+  await m.unmount()
+})
+
+test('reverts an optimistic daily update when scoring fails', async () => {
+  let posts = 0
+  vi.stubGlobal('fetch', async (_input: string | URL | Request, init?: RequestInit) => {
+    if (init?.method === 'POST') {
+      posts += 1
+      return new Response('failed', { status: 502 })
+    }
+    return response(state)
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  const check = query(m.container, '[aria-label="Score up: Exercise"]')
+  assert.ok(check !== null)
+  await click(check)
+  assert.equal(posts, 1)
+  assert.equal(check.getAttribute('aria-pressed'), 'false')
+  assert.notEqual(query(m.container, '[role="alert"]'), null)
   await m.unmount()
 })
 
@@ -405,7 +454,7 @@ test('does not start a second score while one is pending', async () => {
   await click(up)
   await click(down)
   assert.equal(posts, 1)
-  await act(async () => post.resolve(response({ task: state.tasks[0] })))
+  await act(async () => post.resolve(response({ delta: 2 })))
   await m.unmount()
 })
 
@@ -417,7 +466,7 @@ test('does not score while a refresh is loading', async () => {
     calls += 1
     if (init?.method === 'POST') {
       posts += 1
-      return response({ task: state.tasks[0] })
+      return response({ delta: 2 })
     }
     return calls === 1 ? response(state) : refresh.promise
   })
@@ -445,7 +494,113 @@ test('ignores score success and failure after unmount', async () => {
     await m.unmount()
     await act(async () => {
       if (fails) post.reject(new Error('offline'))
-      else post.resolve(response({ task: state.tasks[0] }))
+      else post.resolve(response({ delta: 2 }))
     })
   }
+})
+
+test('refreshes at the Habitica day start and shows reset dailies', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-14T23:00:00Z'))
+  let calls = 0
+  const rawUser = { ...state.user, preferences: { dayStart: 0, timezoneOffset: 0 } }
+  vi.stubGlobal('fetch', async () => {
+    calls += 1
+    const tasks = calls === 1
+      ? state.tasks
+      : state.tasks.map(task => task.type === 'daily' ? { ...task, completed: false } : task)
+    return response({ configured: true, user: rawUser, tasks })
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  assert.equal(taskSection(m.container, 'daily').querySelector('.dsh-habitica-task-check')?.getAttribute('aria-pressed'), 'true')
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000 + 5_000)
+  })
+  assert.equal(calls, 2)
+  assert.equal(taskSection(m.container, 'daily').querySelector('.dsh-habitica-task-check')?.getAttribute('aria-pressed'), 'false')
+  await m.unmount()
+})
+
+test('refreshes when the panel becomes visible or focused', async () => {
+  let calls = 0
+  vi.stubGlobal('fetch', async () => {
+    calls += 1
+    return response(state)
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  assert.equal(calls, 1)
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  assert.equal(calls, 2)
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  assert.equal(calls, 3)
+  await m.unmount()
+})
+
+test('does not refresh while the document is hidden', async () => {
+  let calls = 0
+  vi.stubGlobal('fetch', async () => {
+    calls += 1
+    return response(state)
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  assert.equal(calls, 1)
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await act(async () => {
+    window.dispatchEvent(new Event('focus'))
+  })
+  assert.equal(calls, 1)
+  Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
+  await m.unmount()
+})
+
+test('cancels a scheduled refresh that settles after unmount', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-12-14T23:00:00Z'))
+  const refresh = deferred<Response>()
+  const rawUser = { ...state.user, preferences: { dayStart: 0, timezoneOffset: 0 } }
+  let calls = 0
+  vi.stubGlobal('fetch', async () => {
+    calls += 1
+    if (calls === 1) return response({ configured: true, user: rawUser, tasks: state.tasks })
+    return refresh.promise
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60 * 60 * 1000 + 5_000)
+  })
+  assert.equal(calls, 2)
+  await m.unmount()
+  await act(async () => {
+    refresh.resolve(response({ configured: true, user: rawUser, tasks: state.tasks }))
+  })
+})
+
+test('ignores an older response that settles after a newer refresh', async () => {
+  const first = deferred<Response>()
+  const second = deferred<Response>()
+  let calls = 0
+  vi.stubGlobal('fetch', async () => {
+    calls += 1
+    return calls === 1 ? first.promise : second.promise
+  })
+  const m = await mount(createElement(HabiticaPanel, { t: testTranslator() }))
+  await act(async () => {
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await act(async () => {
+    second.resolve(response({ ...state, user: { ...state.user, name: 'Ada Newer' } }))
+  })
+  await act(async () => {
+    first.reject(new Error('offline'))
+  })
+  assert.equal(query(m.container, '.dsh-habitica-user')?.textContent, 'Ada Newer')
+  assert.equal(query(m.container, '[role="alert"]'), null)
+  await m.unmount()
 })

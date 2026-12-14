@@ -6,6 +6,7 @@ import {
   parseHabiticaUser,
   type HabiticaTask,
   type HabiticaUser,
+  type PanelState,
   type ScoreDirection,
   type TaskInput,
   type TaskType,
@@ -21,13 +22,16 @@ export interface HabiticaClientConfig {
   requestTimeoutMs: number
 }
 
+export type HabiticaScoreResult = Record<string, unknown>
+
 export interface HabiticaApi {
   isConfigured(): boolean
   getUser(signal?: AbortSignal): Promise<HabiticaUser>
   listTasks(type?: TaskType, signal?: AbortSignal): Promise<HabiticaTask[]>
   createTask(input: TaskInput, signal?: AbortSignal): Promise<HabiticaTask>
   updateTask(id: string, input: TaskUpdate, signal?: AbortSignal): Promise<HabiticaTask>
-  scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaTask>
+  scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaScoreResult>
+  cron(signal?: AbortSignal): Promise<void>
 }
 
 export class HabiticaError extends HarnessError {}
@@ -89,8 +93,12 @@ export class HabiticaClient implements HabiticaApi {
     return this.request(`/tasks/${encodeURIComponent(id)}`, { method: 'PUT', body: JSON.stringify(input) }, parseHabiticaTask, signal)
   }
 
-  scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaTask> {
-    return this.request(`/tasks/${encodeURIComponent(id)}/score/${direction}`, { method: 'POST' }, parseHabiticaTask, signal)
+  scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaScoreResult> {
+    return this.request(`/tasks/${encodeURIComponent(id)}/score/${direction}`, { method: 'POST' }, value => asRecord(value), signal)
+  }
+
+  async cron(signal?: AbortSignal): Promise<void> {
+    await this.request('/cron', { method: 'POST' }, () => true, signal)
   }
 
   private async request<T>(
@@ -179,8 +187,12 @@ export class DynamicHabiticaApi implements HabiticaApi {
     return await this.client().updateTask(id, input, signal)
   }
 
-  async scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaTask> {
+  async scoreTask(id: string, direction: ScoreDirection, signal?: AbortSignal): Promise<HabiticaScoreResult> {
     return await this.client().scoreTask(id, direction, signal)
+  }
+
+  async cron(signal?: AbortSignal): Promise<void> {
+    await this.client().cron(signal)
   }
 
   private client(): HabiticaClient {
@@ -199,4 +211,30 @@ export class DynamicHabiticaApi implements HabiticaApi {
       throw new HabiticaError(error instanceof Error ? error.message : 'Invalid Habitica configuration.', 'HABITICA_CONFIG')
     }
   }
+}
+
+export async function readHabiticaUser(client: HabiticaApi, signal?: AbortSignal): Promise<HabiticaUser> {
+  const user = await client.getUser(signal)
+  if (user.needsCron !== true) return user
+  await client.cron(signal)
+  return client.getUser(signal)
+}
+
+export async function readHabiticaTasks(client: HabiticaApi, type?: TaskType, signal?: AbortSignal): Promise<HabiticaTask[]> {
+  const user = await client.getUser(signal)
+  if (user.needsCron === true) await client.cron(signal)
+  return client.listTasks(type, signal)
+}
+
+export async function readHabiticaState(client: HabiticaApi, signal?: AbortSignal): Promise<PanelState> {
+  const [user, tasks] = await Promise.all([client.getUser(signal), client.listTasks(undefined, signal)])
+  if (user.needsCron !== true) return { user, tasks }
+  await client.cron(signal)
+  const [refreshed, refreshedTasks] = await Promise.all([client.getUser(signal), client.listTasks(undefined, signal)])
+  return { user: refreshed, tasks: refreshedTasks }
+}
+
+export async function ensureHabiticaCron(client: HabiticaApi, signal?: AbortSignal): Promise<void> {
+  const user = await client.getUser(signal)
+  if (user.needsCron === true) await client.cron(signal)
 }

@@ -1,6 +1,6 @@
 import { defineTool, ToolArgsError, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { TASK_TYPES, type TaskInput, type TaskUpdate } from '../shared/habitica'
-import type { HabiticaApi } from './habitica'
+import { ensureHabiticaCron, readHabiticaTasks, readHabiticaUser, type HabiticaApi } from './habitica'
 
 const textOutput = {
   schema: { type: 'string' } as const,
@@ -18,7 +18,7 @@ export function createHabiticaTools(client: HabiticaApi, taskLimit: () => number
       description: 'Read the configured Habitica user profile and character stats, including HP, MP, XP, level, gold, and class.',
       parameters: {},
       output: textOutput,
-      execute: async (_args, exec) => serialize(await client.getUser(exec.signal)),
+      execute: async (_args, exec) => serialize(await readHabiticaUser(client, exec.signal)),
     }),
     defineTool({
       name: 'habitica_list_tasks',
@@ -28,7 +28,7 @@ export function createHabiticaTools(client: HabiticaApi, taskLimit: () => number
       },
       output: textOutput,
       execute: async (args, exec) => {
-        const tasks = await client.listTasks(args.type, exec.signal)
+        const tasks = await readHabiticaTasks(client, args.type, exec.signal)
         const retained = tasks.slice(0, taskLimit())
         return serialize({ tasks: retained, truncated: tasks.length > retained.length })
       },
@@ -89,7 +89,10 @@ export function createHabiticaTools(client: HabiticaApi, taskLimit: () => number
         direction: { type: 'string', enum: ['up', 'down'], required: true, description: 'Score direction.' },
       },
       output: textOutput,
-      execute: async (args, exec) => serialize(await client.scoreTask(args.id, args.direction, exec.signal)),
+      execute: async (args, exec) => {
+        await ensureHabiticaCron(client, exec.signal)
+        return serialize(await client.scoreTask(args.id, args.direction, exec.signal))
+      },
     }),
   ]
 }
