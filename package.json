@@ -1,6 +1,6 @@
 {
   "name": "dsh-habitica",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A DeepSeek Harness plugin for managing Habitica tasks and character stats through model tools and a browser panel.",
   "icon": "icon.svg",
   "author": "Zephyruston",
