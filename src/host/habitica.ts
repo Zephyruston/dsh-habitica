@@ -4,6 +4,7 @@ import {
   parseHabiticaTask,
   parseHabiticaTasks,
   parseHabiticaUser,
+  type HabiticaConfig,
   type HabiticaTask,
   type HabiticaUser,
   type PanelState,
@@ -12,7 +13,6 @@ import {
   type TaskType,
   type TaskUpdate,
 } from '../shared/habitica'
-import type { Config } from './config'
 
 export interface HabiticaClientConfig {
   baseUrl: string
@@ -164,11 +164,16 @@ export class HabiticaClient implements HabiticaApi {
   }
 }
 
+export interface HabiticaConfigSource {
+  read(): HabiticaConfig
+}
+
 export class DynamicHabiticaApi implements HabiticaApi {
-  constructor(private readonly config: Config) {}
+  constructor(private readonly store: HabiticaConfigSource) {}
 
   isConfigured(): boolean {
-    return this.config.userId.get().trim() !== '' && this.config.apiToken.get().trim() !== ''
+    const config = this.readConfig()
+    return config.userId.trim() !== '' && config.apiToken.trim() !== ''
   }
 
   async getUser(signal?: AbortSignal): Promise<HabiticaUser> {
@@ -196,17 +201,20 @@ export class DynamicHabiticaApi implements HabiticaApi {
   }
 
   private client(): HabiticaClient {
-    if (!this.isConfigured()) {
+    const config = this.readConfig()
+    if (config.userId.trim() === '' || config.apiToken.trim() === '') {
       throw new HabiticaError('Habitica userId and apiToken must be configured first.', 'HABITICA_NOT_CONFIGURED')
     }
     try {
-      return new HabiticaClient({
-        baseUrl: this.config.baseUrl.get(),
-        userId: this.config.userId.get(),
-        apiToken: this.config.apiToken.get(),
-        clientName: this.config.clientName.get(),
-        requestTimeoutMs: this.config.requestTimeoutMs.get(),
-      })
+      return new HabiticaClient(config)
+    } catch (error) {
+      throw new HabiticaError(error instanceof Error ? error.message : 'Invalid Habitica configuration.', 'HABITICA_CONFIG')
+    }
+  }
+
+  private readConfig(): HabiticaConfig {
+    try {
+      return this.store.read()
     } catch (error) {
       throw new HabiticaError(error instanceof Error ? error.message : 'Invalid Habitica configuration.', 'HABITICA_CONFIG')
     }

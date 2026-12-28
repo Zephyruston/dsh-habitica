@@ -51,13 +51,6 @@ export class TestSlots {
 export class TestClientCtx {
   readonly slots = new TestSlots()
   readonly locale = new TestLocale()
-  readonly configForms = {
-    get: (_entryId: string) => ({
-      getSnapshot: () => ({ status: 'unavailable' as const, writable: false }),
-      subscribe: (_listener: () => void) => () => {},
-      mutate: async () => false,
-    }),
-  }
   readonly effects: Array<() => unknown> = []
 
   effect(execute: () => unknown, _label?: string): () => void {
@@ -70,7 +63,6 @@ export class TestClientCtx {
     return {
       slots: this.slots,
       locale: this.locale,
-      configForms: this.configForms,
       effect: (execute: () => unknown, label?: string) => this.effect(execute, label),
     } as unknown as ClientCtx
   }

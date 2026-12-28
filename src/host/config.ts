@@ -1,5 +1,11 @@
 import type { Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import {
+  asRecord,
+  asString,
+  parseHabiticaConfig,
+  type HabiticaConfig,
+} from '../shared/habitica'
 
 export interface Config {
   baseUrl: Volatile<string>
@@ -49,3 +55,27 @@ export const Config = z.object({
     .volatile()
     .description('Maximum number of tasks returned by the habitica_list_tasks model tool.'),
 })
+
+export function legacyHabiticaConfig(config: Config): HabiticaConfig {
+  return {
+    baseUrl: config.baseUrl.get(),
+    userId: config.userId.get(),
+    apiToken: config.apiToken.get(),
+    clientName: config.clientName.get(),
+    requestTimeoutMs: config.requestTimeoutMs.get(),
+    taskLimit: config.taskLimit.get(),
+  }
+}
+
+export function parseConfigUpdate(value: unknown, existing: HabiticaConfig): HabiticaConfig | undefined {
+  const record = asRecord(value)
+  if (record === undefined) return undefined
+  if (record.baseUrl === undefined || record.userId === undefined || record.clientName === undefined) return undefined
+  if (record.requestTimeoutMs === undefined || record.taskLimit === undefined) return undefined
+  const apiToken = record.apiToken === undefined ? existing.apiToken : asString(record.apiToken)
+  if (apiToken === undefined) return undefined
+  const parsed = parseHabiticaConfig({ ...record, apiToken })
+  if (parsed === undefined || parsed.clientName.trim() === '') return undefined
+  const token = apiToken.trim() === '' ? existing.apiToken : apiToken.trim()
+  return { ...parsed, userId: parsed.userId.trim(), apiToken: token, clientName: parsed.clientName.trim() }
+}

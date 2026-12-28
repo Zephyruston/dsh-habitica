@@ -4,6 +4,8 @@ import {
   asNumber,
   asRecord,
   asString,
+  parseHabiticaConfig,
+  parseHabiticaConfigView,
   parseHabiticaTask,
   parseHabiticaTasks,
   parseHabiticaUser,
@@ -256,6 +258,70 @@ test('task updates accept every supported field', () => {
     priority: 1,
     value: 0,
   })
+})
+
+test('stored Habitica configuration defaults and validates every field', () => {
+  assert.deepEqual(parseHabiticaConfig({}), {
+    baseUrl: 'https://habitica.com',
+    userId: '',
+    apiToken: '',
+    clientName: 'dsh-habitica',
+    requestTimeoutMs: 15_000,
+    taskLimit: 100,
+  })
+  assert.deepEqual(parseHabiticaConfig({
+    baseUrl: 'https://habitica.example',
+    userId: 'user-1',
+    apiToken: 'token-1',
+    clientName: 'dsh-test',
+    requestTimeoutMs: 1_000,
+    taskLimit: 500,
+  }), {
+    baseUrl: 'https://habitica.example',
+    userId: 'user-1',
+    apiToken: 'token-1',
+    clientName: 'dsh-test',
+    requestTimeoutMs: 1_000,
+    taskLimit: 500,
+  })
+  assert.equal(parseHabiticaConfig(null), undefined)
+  assert.equal(parseHabiticaConfig({ baseUrl: 1 }), undefined)
+  assert.equal(parseHabiticaConfig({ userId: 1 }), undefined)
+  assert.equal(parseHabiticaConfig({ apiToken: 1 }), undefined)
+  assert.equal(parseHabiticaConfig({ clientName: 1 }), undefined)
+  assert.equal(parseHabiticaConfig({ requestTimeoutMs: 999 }), undefined)
+  assert.equal(parseHabiticaConfig({ requestTimeoutMs: 60_001 }), undefined)
+  assert.equal(parseHabiticaConfig({ requestTimeoutMs: 1_000.5 }), undefined)
+  assert.equal(parseHabiticaConfig({ requestTimeoutMs: '1000' }), undefined)
+  assert.equal(parseHabiticaConfig({ taskLimit: 0 }), undefined)
+  assert.equal(parseHabiticaConfig({ taskLimit: 501 }), undefined)
+  assert.equal(parseHabiticaConfig({ taskLimit: 1.5 }), undefined)
+  assert.equal(parseHabiticaConfig({ taskLimit: '100' }), undefined)
+})
+
+test('public Habitica configuration views require every displayed field', () => {
+  assert.deepEqual(parseHabiticaConfigView({
+    baseUrl: 'https://habitica.example',
+    userId: 'user-1',
+    clientName: 'dsh-test',
+    requestTimeoutMs: 15_000,
+    taskLimit: 100,
+    hasApiToken: true,
+  }), {
+    baseUrl: 'https://habitica.example',
+    userId: 'user-1',
+    clientName: 'dsh-test',
+    requestTimeoutMs: 15_000,
+    taskLimit: 100,
+    hasApiToken: true,
+  })
+  assert.equal(parseHabiticaConfigView(null), undefined)
+  assert.equal(parseHabiticaConfigView({ baseUrl: 1 }), undefined)
+  assert.equal(parseHabiticaConfigView({ baseUrl: 'x', userId: 1 }), undefined)
+  assert.equal(parseHabiticaConfigView({ baseUrl: 'x', userId: 'u', clientName: 1 }), undefined)
+  assert.equal(parseHabiticaConfigView({ baseUrl: 'x', userId: 'u', clientName: 'c', requestTimeoutMs: '1' }), undefined)
+  assert.equal(parseHabiticaConfigView({ baseUrl: 'x', userId: 'u', clientName: 'c', requestTimeoutMs: 1, taskLimit: '1' }), undefined)
+  assert.equal(parseHabiticaConfigView({ baseUrl: 'x', userId: 'u', clientName: 'c', requestTimeoutMs: 1, taskLimit: 1, hasApiToken: 'yes' }), undefined)
 })
 
 test('task updates reject malformed or empty objects', () => {

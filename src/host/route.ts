@@ -6,8 +6,12 @@ import {
   asRecord,
   parseScoreDirection,
   parseTaskInput,
+  type HabiticaConfig,
+  type HabiticaConfigView,
 } from '../shared/habitica'
-import { HabiticaError, ensureHabiticaCron, readHabiticaState, type HabiticaApi } from './habitica'
+import { parseConfigUpdate } from './config'
+import { HabiticaError, ensureHabiticaCron, normalizeBaseUrl, readHabiticaState, type HabiticaApi } from './habitica'
+import type { HabiticaConfigStore } from './store'
 
 const MAX_BODY_BYTES = 64 * 1024
 
@@ -53,14 +57,14 @@ function notConfigured(): HttpError {
   return new HttpError(503, 'HABITICA_NOT_CONFIGURED', 'Configure Habitica userId and apiToken in the dsh plugin settings.')
 }
 
-export function createHabiticaRoute(client: HabiticaApi | undefined): WebRoute {
+export function createHabiticaRoute(client: HabiticaApi | undefined, store: HabiticaConfigStore): WebRoute {
   return {
     kind: 'prefix',
     path: API_ROUTE,
     auth: 'required',
     handler: async (req: IncomingMessage, res: ServerResponse) => {
       try {
-        await handle(req, res, client)
+        await handle(req, res, client, store)
       } catch (error) {
         if (error instanceof HttpError) {
           sendJson(res, error.status, { error: { code: error.code, message: error.message } })
@@ -76,9 +80,54 @@ export function createHabiticaRoute(client: HabiticaApi | undefined): WebRoute {
   }
 }
 
-async function handle(req: IncomingMessage, res: ServerResponse, client: HabiticaApi | undefined): Promise<void> {
+function configView(config: HabiticaConfig): HabiticaConfigView {
+  return {
+    baseUrl: config.baseUrl,
+    userId: config.userId,
+    clientName: config.clientName,
+    requestTimeoutMs: config.requestTimeoutMs,
+    taskLimit: config.taskLimit,
+    hasApiToken: config.apiToken.trim() !== '',
+  }
+}
+
+function readConfig(store: HabiticaConfigStore): HabiticaConfig {
+  try {
+    return store.read()
+  } catch {
+    throw new HttpError(500, 'HABITICA_CONFIG', 'Unable to read the Habitica configuration.')
+  }
+}
+
+async function handle(
+  req: IncomingMessage,
+  res: ServerResponse,
+  client: HabiticaApi | undefined,
+  store: HabiticaConfigStore,
+): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://dsh.local')
   const path = url.pathname.slice(API_ROUTE.length)
+  if (path === '/config' && req.method === 'GET') {
+    sendJson(res, 200, configView(readConfig(store)))
+    return
+  }
+  if (path === '/config' && req.method === 'PUT') {
+    const existing = readConfig(store)
+    const parsed = parseConfigUpdate(await readJsonBody(req), existing)
+    if (parsed === undefined) {
+      throw new HttpError(400, 'INVALID_CONFIG', 'The Habitica configuration is invalid.')
+    }
+    let baseUrl: string
+    try {
+      baseUrl = normalizeBaseUrl(parsed.baseUrl)
+    } catch {
+      throw new HttpError(400, 'INVALID_CONFIG', 'The Habitica base URL is invalid.')
+    }
+    const config: HabiticaConfig = { ...parsed, baseUrl }
+    store.write(config)
+    sendJson(res, 200, configView(config))
+    return
+  }
   if (path === '/state' && req.method === 'GET') {
     if (client === undefined || !client.isConfigured()) {
       sendJson(res, 200, { configured: false })
@@ -109,7 +158,7 @@ async function handle(req: IncomingMessage, res: ServerResponse, client: Habitic
     sendJson(res, 200, { result: await client.scoreTask(id, direction) })
     return
   }
-  if ((path === '/state' && req.method !== 'GET') || (path === '/tasks' && req.method !== 'POST')) {
+  if ((path === '/state' && req.method !== 'GET') || (path === '/tasks' && req.method !== 'POST') || path === '/config') {
     throw new HttpError(405, 'METHOD_NOT_ALLOWED', 'Method not allowed.')
   }
   throw new HttpError(404, 'NOT_FOUND', 'Route not found.')

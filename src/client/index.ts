@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { PLUGIN_ID } from '../shared/habitica'
 import { DICTS } from './i18n'
 import { HabiticaPanel, type Translator } from './panel'
-import { HabiticaSettingsFromForm, type HabiticaConfigFormFace } from './settings'
+import { HabiticaSettingsFromHost } from './settings'
 
 interface LocaleService {
   register(ns: string, dicts: Record<string, Record<string, string>>): () => void
@@ -25,22 +25,16 @@ interface SlotsService {
   register(registration: SlotRegistration, component: (props: Record<string, unknown>) => unknown): unknown
 }
 
-interface ConfigFormsFace {
-  get(entryId: string): HabiticaConfigFormFace
-}
-
 export type ClientCtx = Context & {
   slots: SlotsService
   locale: LocaleService
-  configForms: ConfigFormsFace
 }
 
-export const inject = ['slots', 'locale', 'configForms']
+export const inject = ['slots', 'locale']
 
 export function apply(ctx: ClientCtx): void {
   ctx.effect(() => ctx.locale.register(PLUGIN_ID, DICTS), 'dsh-habitica: dictionaries')
   const t = ctx.locale.bind(PLUGIN_ID)
-  const configForm = ctx.configForms.get(PLUGIN_ID)
   ctx.slots.inject('sidebar.panellist', () =>
     ctx.slots.register(
       { name: 'sidebar.panellist', id: PLUGIN_ID, order: 40, locale: PLUGIN_ID, label: () => t('panel.title') },
@@ -51,7 +45,7 @@ export function apply(ctx: ClientCtx): void {
     ctx.slots.register({ name: 'main', key: PLUGIN_ID }, props => h(HabiticaPanel, { t, ...props })),
   )
   ctx.slots.inject('plugins.bundle.config', () =>
-    ctx.slots.register({ name: 'plugins.bundle.config', key: PLUGIN_ID, locale: PLUGIN_ID }, props => h(HabiticaSettingsFromForm, { ...props, t, view: 'page', form: configForm })),
+    ctx.slots.register({ name: 'plugins.bundle.config', key: PLUGIN_ID, locale: PLUGIN_ID }, () => h(HabiticaSettingsFromHost, { t, view: 'page' })),
   )
 }
 

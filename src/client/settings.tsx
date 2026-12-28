@@ -1,5 +1,5 @@
-import { useEffect, useId, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { asNumber, asRecord, asString } from '../shared/habitica'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { API_ROUTE, asNumber, asRecord, asString, parseHabiticaConfigView } from '../shared/habitica'
 import type { Translator } from './panel'
 import { ensureStyles } from './styles'
 
@@ -26,12 +26,6 @@ interface ConfigOp {
 
 interface ConfigPageForm {
   state: ConfigFormSnapshot
-  mutate(ops: readonly ConfigOp[], revision?: number): Promise<boolean>
-}
-
-export interface HabiticaConfigFormFace {
-  getSnapshot(): ConfigFormSnapshot
-  subscribe(listener: () => void): () => void
   mutate(ops: readonly ConfigOp[], revision?: number): Promise<boolean>
 }
 
@@ -71,16 +65,61 @@ function validBaseUrl(value: string): boolean {
   }
 }
 
-export function HabiticaSettingsFromForm(props: {
-  t: Translator
-  view: 'summary' | 'page'
-  form: HabiticaConfigFormFace
-}) {
-  const state = useSyncExternalStore(
-    listener => props.form.subscribe(listener),
-    () => props.form.getSnapshot(),
+export function HabiticaSettingsFromHost(props: { t: Translator; view: 'summary' | 'page' }) {
+  const { t, view } = props
+  const [state, setState] = useState<ConfigFormSnapshot>({ status: 'loading', writable: false })
+  useEffect(() => {
+    if (view !== 'page') return
+    let active = true
+    const update = (next: ConfigFormSnapshot): void => {
+      if (active) setState(next)
+    }
+    void (async () => {
+      try {
+        const response = await fetch(`${API_ROUTE}/config`)
+        if (!response.ok) throw new Error('config request failed')
+        const parsed = parseHabiticaConfigView(await response.json())
+        if (parsed === undefined) throw new Error('invalid config response')
+        update({ status: 'ready', value: parsed, writable: true })
+      } catch {
+        update({ status: 'unavailable', writable: false })
+      }
+    })()
+    return () => {
+      active = false
+    }
+  }, [view])
+  if (view === 'summary') return <HabiticaSettings t={t} view="summary" />
+  return (
+    <HabiticaSettings
+      t={t}
+      view="page"
+      form={{
+        state,
+        mutate: async (ops) => {
+          const fields: Record<string, unknown> = { ...configValue(state.value) }
+          for (const op of ops) fields[op.path[0]] = op.value
+          try {
+            const response = await fetch(`${API_ROUTE}/config`, {
+              method: 'PUT',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                baseUrl: fields.baseUrl,
+                userId: fields.userId,
+                apiToken: fields.apiToken,
+                clientName: fields.clientName,
+                requestTimeoutMs: fields.requestTimeoutMs,
+                taskLimit: fields.taskLimit,
+              }),
+            })
+            return response.ok
+          } catch {
+            return false
+          }
+        },
+      }}
+    />
   )
-  return <HabiticaSettings t={props.t} view={props.view} form={{ state, mutate: (ops, revision) => props.form.mutate(ops, revision) }} />
 }
 
 export function HabiticaSettings(props: HabiticaSettingsProps) {

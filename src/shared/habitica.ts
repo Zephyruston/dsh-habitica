@@ -39,6 +39,33 @@ export interface PanelState {
   tasks: HabiticaTask[]
 }
 
+export interface HabiticaConfig {
+  baseUrl: string
+  userId: string
+  apiToken: string
+  clientName: string
+  requestTimeoutMs: number
+  taskLimit: number
+}
+
+export const DEFAULT_HABITICA_CONFIG: HabiticaConfig = {
+  baseUrl: 'https://habitica.com',
+  userId: '',
+  apiToken: '',
+  clientName: 'dsh-habitica',
+  requestTimeoutMs: 15_000,
+  taskLimit: 100,
+}
+
+export interface HabiticaConfigView {
+  baseUrl: string
+  userId: string
+  clientName: string
+  requestTimeoutMs: number
+  taskLimit: number
+  hasApiToken: boolean
+}
+
 export type PanelResponse =
   | { configured: false }
   | { configured: true; user: HabiticaUser; tasks: HabiticaTask[] }
@@ -145,6 +172,38 @@ export function parsePanelState(value: unknown): PanelState | undefined {
   const tasks = parseHabiticaTasks(state.tasks)
   if (user === undefined || tasks === undefined) return undefined
   return { user, tasks }
+}
+
+export function parseHabiticaConfig(value: unknown): HabiticaConfig | undefined {
+  const config = asRecord(value)
+  if (config === undefined) return undefined
+  const baseUrl = config.baseUrl === undefined ? DEFAULT_HABITICA_CONFIG.baseUrl : asString(config.baseUrl)
+  const userId = config.userId === undefined ? DEFAULT_HABITICA_CONFIG.userId : asString(config.userId)
+  const apiToken = config.apiToken === undefined ? DEFAULT_HABITICA_CONFIG.apiToken : asString(config.apiToken)
+  const clientName = config.clientName === undefined ? DEFAULT_HABITICA_CONFIG.clientName : asString(config.clientName)
+  if (baseUrl === undefined || userId === undefined || apiToken === undefined || clientName === undefined) return undefined
+  const requestTimeoutMs = config.requestTimeoutMs === undefined
+    ? DEFAULT_HABITICA_CONFIG.requestTimeoutMs
+    : asNumber(config.requestTimeoutMs)
+  const taskLimit = config.taskLimit === undefined ? DEFAULT_HABITICA_CONFIG.taskLimit : asNumber(config.taskLimit)
+  if (requestTimeoutMs === undefined || !Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1_000 || requestTimeoutMs > 60_000) {
+    return undefined
+  }
+  if (taskLimit === undefined || !Number.isInteger(taskLimit) || taskLimit < 1 || taskLimit > 500) return undefined
+  return { baseUrl, userId, apiToken, clientName, requestTimeoutMs, taskLimit }
+}
+
+export function parseHabiticaConfigView(value: unknown): HabiticaConfigView | undefined {
+  const config = asRecord(value)
+  if (config === undefined) return undefined
+  const baseUrl = asString(config.baseUrl)
+  const userId = asString(config.userId)
+  const clientName = asString(config.clientName)
+  const requestTimeoutMs = asNumber(config.requestTimeoutMs)
+  const taskLimit = asNumber(config.taskLimit)
+  if (baseUrl === undefined || userId === undefined || clientName === undefined) return undefined
+  if (requestTimeoutMs === undefined || taskLimit === undefined || typeof config.hasApiToken !== 'boolean') return undefined
+  return { baseUrl, userId, clientName, requestTimeoutMs, taskLimit, hasApiToken: config.hasApiToken }
 }
 
 export function parsePanelResponse(value: unknown): PanelResponse | undefined {

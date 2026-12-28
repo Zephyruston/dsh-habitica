@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, test, vi } from 'vitest'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { WebResourceRoute, WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import { test, vi } from 'vitest'
 import { apply, Config, inject, name } from '../../src/host/index'
+import { HabiticaConfigStore } from '../../src/host/store'
 import { API_ROUTE, PLUGIN_ID } from '../../src/shared/habitica'
 
 class FakeTools {
@@ -37,6 +41,21 @@ interface Boot {
   config: ReturnType<typeof Config>
 }
 
+const originalDshHome = process.env.DSH_HOME
+let dshHome = ''
+
+beforeEach(() => {
+  dshHome = mkdtempSync(join(tmpdir(), 'dsh-habitica-index-'))
+  process.env.DSH_HOME = dshHome
+})
+
+afterEach(() => {
+  rmSync(dshHome, { recursive: true, force: true })
+  if (originalDshHome === undefined) delete process.env.DSH_HOME
+  else process.env.DSH_HOME = originalDshHome
+  vi.unstubAllGlobals()
+})
+
 async function boot(configInput: Record<string, unknown> = {}): Promise<Boot> {
   const ctx = new Context()
   const tools = new FakeTools()
@@ -59,6 +78,16 @@ test('registers the Habitica tools and prefixed API route', async () => {
   assert.equal(route.path, API_ROUTE)
   assert.equal(route.auth, 'required')
   assert.equal(config.apiToken.get(), 'token-1')
+  const stored = new HabiticaConfigStore(join(dshHome, 'habitica', 'config.json'))
+  assert.equal(stored.read().apiToken, 'token-1')
+})
+
+test('legacy profile configuration is migrated into the dsh habitica directory', async () => {
+  await boot({ userId: 'user-2', apiToken: 'token-2', taskLimit: 25 })
+  const stored = JSON.parse(readFileSync(join(dshHome, 'habitica', 'config.json'), 'utf8')) as Record<string, unknown>
+  assert.equal(stored.userId, 'user-2')
+  assert.equal(stored.apiToken, 'token-2')
+  assert.equal(stored.taskLimit, 25)
 })
 
 test('missing credentials keep the panel route and tools loaded in setup mode', async () => {
@@ -92,7 +121,6 @@ test('the list tool reads the live task limit and configured API', async () => {
   assert.ok(definition !== undefined)
   const value = await definition.execute({}, { signal: new AbortController().signal } as ToolRunContext)
   assert.deepEqual(JSON.parse(value as string), { tasks: [{ id: 'task-1', text: 'Read', type: 'todo', notes: '', completed: false, priority: 1, value: 0, tags: [] }], truncated: false })
-  vi.unstubAllGlobals()
 })
 
 test('disposing the plugin removes every tool and the route', async () => {

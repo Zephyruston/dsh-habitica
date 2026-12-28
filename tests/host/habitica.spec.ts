@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { afterEach, test, vi } from 'vitest'
-import type { HabiticaTask, HabiticaUser, TaskInput, TaskUpdate } from '../../src/shared/habitica'
-import { Config } from '../../src/host/config'
+import type { HabiticaConfig, HabiticaTask, HabiticaUser, TaskInput, TaskUpdate } from '../../src/shared/habitica'
 import {
   DynamicHabiticaApi,
   HabiticaClient,
@@ -21,16 +20,6 @@ const config = {
   apiToken: ' token-1 ',
   clientName: ' dsh-test ',
   requestTimeoutMs: 15_000,
-}
-
-function volatile<T>(initial: T): { get: () => T; set: (value: T) => void } {
-  let value = initial
-  return {
-    get: () => value,
-    set: next => {
-      value = next
-    },
-  }
 }
 
 const user: HabiticaUser = {
@@ -303,39 +292,41 @@ test('the direct client reports whether credentials are present', () => {
   assert.equal(new HabiticaClient({ ...config, apiToken: '' }).isConfigured(), false)
 })
 
+function dynamicSource(initial: Partial<HabiticaConfig> = {}): { config: HabiticaConfig; source: { read: () => HabiticaConfig } } {
+  const config: HabiticaConfig = {
+    baseUrl: 'https://habitica.example',
+    userId: 'user-1',
+    apiToken: 'token-1',
+    clientName: 'dsh-test',
+    requestTimeoutMs: 15_000,
+    taskLimit: 100,
+    ...initial,
+  }
+  return { config, source: { read: () => config } }
+}
+
 test('the dynamic API stays in setup mode until credentials exist', async () => {
-  const dynamicConfig = {
-    baseUrl: volatile('https://habitica.example'),
-    userId: volatile(''),
-    apiToken: volatile(''),
-    clientName: volatile('dsh-test'),
-    requestTimeoutMs: volatile(15_000),
-    taskLimit: volatile(100),
-  } satisfies Config
-  const api = new DynamicHabiticaApi(dynamicConfig)
-  assert.equal(api.isConfigured(), false)
-  await assert.rejects(api.getUser(), { code: 'HABITICA_NOT_CONFIGURED' })
+  const missingBoth = dynamicSource({ userId: '', apiToken: '' })
+  assert.equal(new DynamicHabiticaApi(missingBoth.source).isConfigured(), false)
+  await assert.rejects(new DynamicHabiticaApi(missingBoth.source).getUser(), { code: 'HABITICA_NOT_CONFIGURED' })
+  const missingUser = dynamicSource({ userId: '' })
+  assert.equal(new DynamicHabiticaApi(missingUser.source).isConfigured(), false)
+  const missingToken = dynamicSource({ apiToken: '' })
+  assert.equal(new DynamicHabiticaApi(missingToken.source).isConfigured(), false)
 })
 
 test('the dynamic API reads live configuration for every call', async () => {
-  const dynamicConfig = {
-    baseUrl: volatile('https://habitica.example'),
-    userId: volatile('user-1'),
-    apiToken: volatile('token-1'),
-    clientName: volatile('dsh-test'),
-    requestTimeoutMs: volatile(15_000),
-    taskLimit: volatile(100),
-  } satisfies Config
+  const { config, source } = dynamicSource()
   const calls: Array<{ input: string; headers: Headers }> = []
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     calls.push({ input: String(input), headers: new Headers(init?.headers) })
     return new Response(JSON.stringify({ _id: 'user-1', profile: { name: 'Ada' }, stats: {} }), { status: 200 })
   })
-  const api = new DynamicHabiticaApi(dynamicConfig)
+  const api = new DynamicHabiticaApi(source)
   await api.getUser()
-  dynamicConfig.userId.set('user-2')
-  dynamicConfig.apiToken.set('token-2')
-  dynamicConfig.clientName.set('dsh-live')
+  config.userId = 'user-2'
+  config.apiToken = 'token-2'
+  config.clientName = 'dsh-live'
   await api.getUser()
   assert.equal(calls[1]?.headers.get('x-api-user'), 'user-2')
   assert.equal(calls[1]?.headers.get('x-api-key'), 'token-2')
@@ -343,14 +334,7 @@ test('the dynamic API reads live configuration for every call', async () => {
 })
 
 test('the dynamic API delegates task operations to the live client', async () => {
-  const dynamicConfig = {
-    baseUrl: volatile('https://habitica.example'),
-    userId: volatile('user-1'),
-    apiToken: volatile('token-1'),
-    clientName: volatile('dsh-test'),
-    requestTimeoutMs: volatile(15_000),
-    taskLimit: volatile(100),
-  } satisfies Config
+  const { source } = dynamicSource()
   const task = { _id: 'task-1', text: 'Read', type: 'todo' }
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
@@ -358,7 +342,7 @@ test('the dynamic API delegates task operations to the live client', async () =>
     if (url.endsWith('/score/up')) return new Response(JSON.stringify({ delta: 2 }), { status: 200 })
     return new Response(JSON.stringify(task), { status: 200 })
   })
-  const api = new DynamicHabiticaApi(dynamicConfig)
+  const api = new DynamicHabiticaApi(source)
   assert.equal((await api.listTasks()).length, 1)
   assert.equal((await api.createTask({ text: 'Read', type: 'todo' })).id, 'task-1')
   assert.equal((await api.updateTask('task-1', { priority: 2 })).id, 'task-1')
@@ -366,46 +350,59 @@ test('the dynamic API delegates task operations to the live client', async () =>
 })
 
 test('the dynamic API delegates cron to the live client', async () => {
-  const dynamicConfig = {
-    baseUrl: volatile('https://habitica.example'),
-    userId: volatile('user-1'),
-    apiToken: volatile('token-1'),
-    clientName: volatile('dsh-test'),
-    requestTimeoutMs: volatile(15_000),
-    taskLimit: volatile(100),
-  } satisfies Config
+  const { source } = dynamicSource()
   const urls: string[] = []
   vi.stubGlobal('fetch', async (input: string | URL | Request) => {
     urls.push(String(input))
     return new Response(JSON.stringify({ success: true, data: {} }), { status: 200 })
   })
-  await new DynamicHabiticaApi(dynamicConfig).cron()
+  await new DynamicHabiticaApi(source).cron()
   assert.deepEqual(urls, ['https://habitica.example/api/v3/cron'])
 })
 
 test('the dynamic API reports invalid live configuration', async () => {
-  const dynamicConfig = {
-    baseUrl: volatile('not-a-url'),
-    userId: volatile('user-1'),
-    apiToken: volatile('token-1'),
-    clientName: volatile('dsh-test'),
-    requestTimeoutMs: volatile(15_000),
-    taskLimit: volatile(100),
-  } satisfies Config
-  await assert.rejects(new DynamicHabiticaApi(dynamicConfig).getUser(), { code: 'HABITICA_CONFIG' })
+  const { source } = dynamicSource({ baseUrl: 'not-a-url' })
+  await assert.rejects(new DynamicHabiticaApi(source).getUser(), { code: 'HABITICA_CONFIG' })
 })
 
 test('the dynamic API handles non-error configuration failures', async () => {
-  const dynamicConfig = {
-    baseUrl: { get: (): string => { throw 'bad config' } },
-    userId: volatile('user-1'),
-    apiToken: volatile('token-1'),
-    clientName: volatile('dsh-test'),
-    requestTimeoutMs: volatile(15_000),
-    taskLimit: volatile(100),
-  } satisfies Config
-  await assert.rejects(new DynamicHabiticaApi(dynamicConfig).getUser(), {
+  const source = {
+    read: (): HabiticaConfig => {
+      throw 'bad config'
+    },
+  }
+  await assert.rejects(new DynamicHabiticaApi(source).getUser(), {
     code: 'HABITICA_CONFIG',
     message: 'Invalid Habitica configuration.',
+  })
+})
+
+test('the dynamic API surfaces non-error configuration store errors', async () => {
+  const badConfig: HabiticaConfig = {
+    get baseUrl(): string {
+      throw 'bad base url'
+    },
+    userId: 'user-1',
+    apiToken: 'token-1',
+    clientName: 'dsh-test',
+    requestTimeoutMs: 15_000,
+    taskLimit: 100,
+  }
+  const source = { read: () => badConfig }
+  await assert.rejects(new DynamicHabiticaApi(source).getUser(), {
+    code: 'HABITICA_CONFIG',
+    message: 'Invalid Habitica configuration.',
+  })
+})
+
+test('the dynamic API surfaces configuration store errors', async () => {
+  const source = {
+    read: (): HabiticaConfig => {
+      throw new Error('unreadable config')
+    },
+  }
+  assert.throws(() => new DynamicHabiticaApi(source).isConfigured(), {
+    code: 'HABITICA_CONFIG',
+    message: 'unreadable config',
   })
 })

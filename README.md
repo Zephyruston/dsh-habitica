@@ -98,7 +98,30 @@ dsh web --no-open
 
 保存后配置立即生效。未配置 `userId` 或 `apiToken` 时插件也会正常加载，Habitica 面板会显示配置引导；配置完成后点击面板右上角刷新即可，如果页面未更新再重启 dsh web。
 
-### 3. 如果插件设置页没有显示
+### 3. 配置文件位置
+
+Habitica 配置（包括 `userId` 和 `apiToken`）集中保存在独立目录，不再写入 profile 的 `cordis.patch.yml`：
+
+```text
+~/.dsh/habitica/config.json
+```
+
+设置了 `DSH_HOME` 时为 `$DSH_HOME/habitica/config.json`。web 端和桌面端共用这一份配置；读取旧的 profile 配置后，插件会在首次加载时自动迁移到该文件（文件已存在时不会覆盖）。也可以手动编辑：
+
+```json
+{
+  "baseUrl": "https://habitica.com",
+  "userId": "你的 User ID",
+  "apiToken": "你的 API Token",
+  "clientName": "dsh-habitica",
+  "requestTimeoutMs": 15000,
+  "taskLimit": 100
+}
+```
+
+该文件只保存在本机，建议保持 `0600` 权限，不要提交到 Git。修改后重启 dsh web 或重新打开 Desktop。
+
+### 4. 如果插件设置页没有显示
 
 确认插件已经安装：
 
@@ -106,23 +129,9 @@ dsh web --no-open
 dsh plugin --profile web list
 ```
 
-如果列表中没有 `dsh-habitica`，请重新安装 Release 中的 `.tgz`。仍然找不到配置入口时，可以手动编辑本地 profile 文件：
+如果列表中没有 `dsh-habitica`，请重新安装 Release 中的 `.tgz`。
 
-```text
-~/.dsh/profiles/web/cordis.patch.yml
-```
-
-加入以下配置，并把占位内容换成真实值：
-
-```yaml
-- id: dsh-habitica
-  config:
-    baseUrl: https://habitica.com
-    userId: 你的 User ID
-    apiToken: 你的 API Token
-```
-
-这个文件只保存在本机，不要提交到 Git。修改后重启 dsh web。
+如果设置页不能打开，可直接编辑 `~/.dsh/habitica/config.json`，修改后重启 dsh web。
 
 ## 模型工具
 
@@ -197,7 +206,7 @@ pnpm run publint
 
 ## 安全说明
 
-Habitica API Token 只保存在 dsh host 侧，仅发送到配置的 Habitica 实例，不会进入浏览器响应或客户端构建产物。
+Habitica API Token 只保存在 host 侧，仅写入 `~/.dsh/habitica/config.json`（或 `$DSH_HOME/habitica/config.json`）并发送到配置的 Habitica 实例，不会进入浏览器响应或客户端构建产物。
 
 ## License
 
