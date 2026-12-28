@@ -6,7 +6,8 @@ This document describes how to develop, test, and release `dsh-habitica`.
 
 - Node.js 24.9 or newer
 - pnpm 12.18.0
-- DeepSeek Harness CLI for sandbox or profile testing; the plugin supports the `0.2.2` and `0.3.0` lines
+- DeepSeek Harness CLI for sandbox or profile testing; the plugin supports the `0.3.0` and `0.4.0` lines
+- Optional: DeepSeek Harness Desktop (needed to verify the desktop entry point; install its `dsh` command from the **Manage dsh Command…** menu)
 
 ## Architecture
 
@@ -31,6 +32,8 @@ Code changes require a sandbox restart. Configuration changes may hot-reload dep
 
 For an isolated source-loading smoke test, write a temporary patch under `.tmp/` with an absolute path to `src/host/index.ts`, then start dsh with an isolated `DSH_HOME`.
 
+Use `pnpm run sandbox` for local debugging; it installs into an isolated `DSH_HOME` (`.tmp/dsh-home`) and never touches `~/.dsh`. Only use `pnpm run register web` + `pnpm run web` when verifying against the daily web profile. For Desktop, use `pnpm run register desktop` or the Desktop plugin page; it writes to the real `desktop` profile (quit Desktop first) and has no isolated sandbox.
+
 ## Tests
 
 ```sh
@@ -50,11 +53,31 @@ Host tests use a real Cordis `Context` with fake tool and web-server services. C
 ## Registration
 
 ```sh
-pnpm run register
-pnpm run web
+pnpm run register web  # dsh plugin --profile web remove ... ; dsh plugin --profile web add .
+pnpm run web           # open the tokenized URL printed in the terminal
 ```
 
 These commands modify the local web profile. Use `pnpm run sandbox` unless the real profile is explicitly required.
+
+## Desktop (DeepSeek Harness Desktop)
+
+The plugin works on both surfaces: Desktop is an Electron shell around the same web app and client plugins, so the manifest keeps `dsh.client.platform: "web"` and no separate desktop build is needed.
+
+Prerequisites:
+
+- DeepSeek Harness Desktop has been installed and opened at least once (initializing `$DSH_HOME/profiles/desktop`)
+- Desktop is fully quit (⌘Q / Exit) and not running during installation
+- `dsh` comes from Desktop's **Manage dsh Command… → Install** menu (the Linux AppImage "Add dsh command to terminal" prompt installs it to `~/.local/bin/dsh`; if PATH also has an npm-installed `dsh`, the script prefers `~/.local/bin/dsh`; override with `DSH_DESKTOP_BIN`); the npm-installed `dsh` refuses `--profile desktop`
+
+```sh
+pnpm build
+pnpm run register desktop     # dsh plugin --profile desktop remove ... ; add .
+# reopen DeepSeek Harness Desktop
+```
+
+Uninstall with `dsh plugin --profile desktop remove dsh-habitica` (after quitting Desktop), or remove it from Desktop's plugin page.
+
+Alternatively, use Desktop's **Plugins → Add plugin** with the absolute repository path (after `pnpm build`) or a packed tgz path. After code changes, rebuild with `pnpm build` and reopen Desktop (or restart the App and Host) to load the new artifacts. The desktop profile is owned by Desktop; there is no isolated sandbox, and `pnpm run sandbox`, `pnpm run register web`, `pnpm run web`, and `dev.patch.yml` are web-only.
 
 ## Commits and releases
 

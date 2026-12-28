@@ -5,8 +5,6 @@ description: 发布 dsh 插件:先确认分发渠道(npm registry / GitHub Relea
 
 # dsh-plugin-publish
 
-> 本仓库固定走渠道 B(GitHub Release 的 tgz 资产),不使用 npm;渠道 A 与 C 仅作参考。
-
 发布 = 让用户能用 `dsh plugin add` 装上。渠道有三条,产物、安装命令、验收方式都不同,**先说清楚要哪条,不要默认 npm**。
 
 ## 第 0 步:确认渠道(必须问)
@@ -24,6 +22,8 @@ description: 发布 dsh 插件:先确认分发渠道(npm registry / GitHub Relea
 | GitHub 源码 | 仓库的 tag/commit | `github:o/r#<40位sha>`、`git+https://…#<sha>` | 是 | `prepare` 自包含、用户授权 |
 
 `add` 还接受本地目录(`.`、`file:`、`link:`)——装的是当前 checkout,不跑构建,先 `pnpm build`。git 源与 tgz 的版本兼容检查都在**安装之后**,失败回滚 profile 与 lockfile。
+
+同一个包两端通用:`dsh web` 用 `--profile web`;DeepSeek Harness Desktop 用 Desktop 独占管理的 `desktop` profile——用户需先打开过一次 Desktop 并完全退出,用 Desktop 菜单 **Manage dsh Command…** 安装的 `dsh` 执行 `dsh plugin --profile desktop add ...`(npm 版 `dsh` 会拒绝),或在 Desktop 的 **Plugins → Add plugin** 添加包名/tgz/绝对路径。给用户的安装说明按端区分,Desktop 没有隔离 sandbox 验收环境,需在真实 Desktop 退出/重开验证。
 
 ## 三条渠道共用的前置
 
@@ -90,7 +90,7 @@ gh release create v0.1.1 dist/dsh-habitica-0.1.1.tgz \
 ## 版本与兼容(三渠道共用)
 
 - `compatibility.json` 是支持的 dsh 版本的唯一事实源;`engines.dsh` 必须严格等于它的分线 union,dsh peer 与 `@deepseek-ai/*` 精确钉版同步。安装与启动只看 `engines.dsh`;一旦声明它,`peerDependencies` 里的 dsh 范围**完全被忽略**(peer 只服务 pnpm 与类型检查)。
-- dsh 用 semver 默认规则比较 `engines.dsh`(不带 `includePrerelease`):预发布只有在 range 里出现同 `major.minor.patch` 元组的预发布比较符时才匹配。所以 `>=0.2.2-rc.1` 既不匹配 `0.3.0-alpha.1`,也不匹配 `0.3.0-rc.1`。跨线必须写**闭合分线**,例如 `>=0.2.2-rc.1 <0.3.0 || >=0.3.0-alpha.1 <0.4.0`;不要写开区间 `>=0.2.2-rc.1 || >=0.3.0-alpha.1`,semver 会把 `0.4.0`、`1.0.0` 也判为满足。
+- dsh 用 semver 默认规则比较 `engines.dsh`(不带 `includePrerelease`):预发布只有在 range 里出现同 `major.minor.patch` 元组的预发布比较符时才匹配。所以 `>=0.3.0-alpha.1` 既不匹配 `0.4.0-alpha.1`,也不匹配 `0.4.0-rc.1`。跨线必须写**闭合分线**,例如 `>=0.3.0-alpha.1 <0.4.0 || >=0.4.0-alpha.1 <0.5.0`;不要写开区间 `>=0.3.0-alpha.1 || >=0.4.0-alpha.1`,semver 会把 `0.5.0`、`1.0.0` 也判为满足。
 - 空串、非法 range、`workspace:` 拒绝所有版本;非字符串视为 manifest 损坏。
 - 被拒的补救:`dsh plugin --profile <p> allow-version <pkg>@<ver> --dsh-version <exact> --accept-risk`,配套 `version-exemptions` / `revoke-version`;记录在 profile 的 `compatibility.json`,只对精确的包版本×宿主版本生效,升级不继承。自己维护的插件应改 range,而不是要豁免。
 - 换 dsh 版本线时看插件仓库的 `UPGRADING.md`:先改 `compatibility.json`,再改 `engines.dsh`、peer、devDeps 和 host route 的源码标记,最后跑 `pnpm run check --full` 并在每条线上 sandbox 验证。

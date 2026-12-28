@@ -1,6 +1,5 @@
 /// <reference types="node" />
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import type { Context } from '@deepseek-ai/cordis'
 import type { WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import {
   API_ROUTE,
@@ -12,10 +11,6 @@ import { HabiticaError, ensureHabiticaCron, readHabiticaState, type HabiticaApi 
 
 const MAX_BODY_BYTES = 64 * 1024
 
-interface ConnectionFace {
-  requestRejection?: (input: { headers: IncomingMessage['headers'] }) => unknown
-}
-
 export class HttpError extends Error {
   constructor(
     readonly status: number,
@@ -24,12 +19,6 @@ export class HttpError extends Error {
   ) {
     super(message)
   }
-}
-
-export function rejectionOf(ctx: Context, headers: IncomingMessage['headers']): unknown {
-  const connection = ctx.get('connection') as ConnectionFace | undefined
-  if (typeof connection?.requestRejection !== 'function') return undefined
-  return connection.requestRejection({ headers })
 }
 
 export function sendJson(res: ServerResponse, status: number, payload: unknown): void {
@@ -64,17 +53,12 @@ function notConfigured(): HttpError {
   return new HttpError(503, 'HABITICA_NOT_CONFIGURED', 'Configure Habitica userId and apiToken in the dsh plugin settings.')
 }
 
-export function createHabiticaRoute(ctx: Context, client: HabiticaApi | undefined): WebRoute {
+export function createHabiticaRoute(client: HabiticaApi | undefined): WebRoute {
   return {
     kind: 'prefix',
     path: API_ROUTE,
     auth: 'required',
     handler: async (req: IncomingMessage, res: ServerResponse) => {
-      const rejection = rejectionOf(ctx, req.headers)
-      if (rejection) {
-        sendJson(res, 403, rejection)
-        return
-      }
       try {
         await handle(req, res, client)
       } catch (error) {

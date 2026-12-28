@@ -22,10 +22,10 @@ pnpm run template:check -- --template <模板仓库路径>
 每条线写闭合区间，例如：
 
 ```text
->=0.2.2-rc.1 <0.3.0 || >=0.3.0-alpha.1 <0.4.0
+>=0.3.0-alpha.1 <0.4.0 || >=0.4.0-alpha.1 <0.5.0
 ```
 
-不要写 `>=0.2.2-rc.1 || >=0.3.0-alpha.1` 这种开区间。semver 会把 `0.4.0`、`1.0.0` 也判为满足，等于静默声称支持未测试的版本线。
+不要写 `>=0.3.0-alpha.1 || >=0.4.0-alpha.1` 这种开区间。semver 会把 `0.5.0`、`1.0.0` 也判为满足，等于静默声称支持未测试的版本线。
 
 ## 新增一条线
 
@@ -42,7 +42,7 @@ pnpm run template:check -- --template <模板仓库路径>
 
 - 只放宽 `engines.dsh`，不升 devDeps、不补源码分支、不补测试。
 - 声称支持 0.2，却删掉 `connection.requestRejection` 鉴权 fence。
-- 声称支持 0.3，却把 `auth` 改成 `'anonymous'`，或依赖未经测试的默认行为。
+- 声称支持 0.3 或 0.4，却把 `auth` 改成 `'anonymous'`，或依赖未经测试的默认行为。
 - 安装 npm 的 `latest`；dsh 子包的 `latest` 可能是占位版本，必须查真实版本并精确钉住。
 - 直接把旧仓库的 skill 或 AGENTS 当作最新说明；以本仓库的 `compatibility.json` 和本文件为准。
 

@@ -13,8 +13,8 @@
 
 ## 环境要求
 
-- Node.js 24.9 或更高
-- DeepSeek Harness `0.2.2` 线或 `0.3.0` 线（`0.3` 从 `alpha.1` 起，含 `rc.1` 与终版）
+- Node.js 24.9 或更高（dsh 0.4 自身要求 `^24.22.3 || >=26.13.1`）
+- DeepSeek Harness `0.3.0` 线或 `0.4.0` 线（`0.3` 从 `alpha.1` 起，含 `rc.1` 至终版；`0.4` 从 `alpha.1` 起，含 `rc.1` 与终版）
 - 一个 Habitica 账号，或者自建的 Habitica 实例
 
 ## 安装
@@ -31,15 +31,24 @@ dsh web --no-open
 
 请使用下载文件的绝对路径。不要使用 `github:Zephyruston/dsh-habitica` 或源码目录安装：Git 安装获取的是源码，不包含构建后的 `lib/` 产物，而且可能触发构建脚本授权。Release 中的 `.tgz` 已包含 host 和 client 产物，无需额外构建。
 
+桌面端（DeepSeek Harness Desktop，同一份产物，无需单独构建）：先打开过一次 Desktop 并完全退出，再用 Desktop 自带的 `dsh` 命令安装到桌面端 profile：
+
+```sh
+dsh plugin --profile desktop add /absolute/path/to/dsh-habitica-<version>.tgz
+```
+
+也可以直接在 Desktop 的 **Plugins → Add plugin** 中添加该 `.tgz` 的绝对路径。`dsh` 命令需从 Desktop 菜单 **Manage dsh Command…** 安装（Linux AppImage 首次打开会提示 **将 dsh 命令添加到终端**，默认装到 `~/.local/bin/dsh`）；npm 安装的 `dsh` 会拒绝操作 `desktop` profile。安装完成后重新打开 Desktop。
+
 更新时下载新版 `.tgz`，重新执行同一条 `add` 命令。卸载：
 
 ```sh
 dsh plugin --profile web remove dsh-habitica
+dsh plugin --profile desktop remove dsh-habitica   # 先完全退出 Desktop
 ```
 
 ## 支持的 dsh 版本线
 
-`compatibility.json` 是支持的 dsh 版本的唯一事实源：分线范围、精确钉版、peer 范围和源码标记都由它校验。当前支持 `0.2.2` 线与 `0.3.0` 线；`engines.dsh` 是两条闭合区间的并集，不会声称支持未测试的版本线。
+`compatibility.json` 是支持的 dsh 版本的唯一事实源：分线范围、精确钉版、peer 范围和源码标记都由它校验。当前支持 `0.3.0` 线与 `0.4.0` 线；`engines.dsh` 是两条闭合区间的并集，不会声称支持未测试的版本线。
 
 升级或新增 dsh 版本线时按 [UPGRADING.md](UPGRADING.md) 执行；`pnpm run check` 的 compat 闸门会拒绝开区间、钉版不符、peer 不一致或缺少源码标记的改动。升级前先跑 `pnpm run template:check -- --template <模板仓库路径>` 只读检查模板受管文件是否漂移。
 
@@ -158,9 +167,19 @@ pnpm run sandbox
 明确要安装到本地 web profile 时：
 
 ```sh
-pnpm run register
+pnpm run register web
 pnpm run web
 ```
+
+安装到桌面端（同一份产物，先打开过一次 DeepSeek Harness Desktop 并完全退出）：
+
+```sh
+pnpm build
+pnpm run register desktop
+# 重新打开 DeepSeek Harness Desktop
+```
+
+`register desktop` 要求 `dsh` 是 Desktop 安装的命令（菜单 **Manage dsh Command…**；Linux AppImage 默认在 `~/.local/bin/dsh`，可用 `DSH_DESKTOP_BIN` 指定）；npm 安装的 `dsh` 会拒绝操作 `desktop` profile。桌面端 profile 由 Desktop 独占管理，没有隔离 sandbox；改了代码需要重新 `pnpm build` 并重新打开 Desktop。不用 CLI 时可在 Desktop 的 **Plugins → Add plugin** 填仓库绝对路径或 tgz。桌面端配置可在插件详情页的 **Habitica 账号** 表单填写，或编辑 `~/.dsh/profiles/desktop/cordis.patch.yml`。
 
 ## 验证
 

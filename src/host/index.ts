@@ -21,5 +21,5 @@ export function apply(ctx: Context, config: Config): void {
     },
     'dsh-habitica: model tools',
   )
-  ctx.effect(() => ctx.webServer.register(createHabiticaRoute(ctx, client)), 'dsh-habitica: API route')
+  ctx.effect(() => ctx.webServer.register(createHabiticaRoute(client)), 'dsh-habitica: API route')
 }

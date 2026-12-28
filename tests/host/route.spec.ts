@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { Readable } from 'node:stream'
 import { ServerResponse } from 'node:http'
 import type { IncomingMessage } from 'node:http'
-import { Context } from '@deepseek-ai/cordis'
 import { test } from 'vitest'
 import { API_ROUTE, type HabiticaTask, type HabiticaUser, type TaskInput, type TaskUpdate } from '../../src/shared/habitica'
 import { HabiticaError, type HabiticaApi, type HabiticaScoreResult } from '../../src/host/habitica'
@@ -96,15 +95,9 @@ async function respond(handler: ReturnType<typeof createHabiticaRoute>['handler'
   return { status, body }
 }
 
-function authorizedContext(): Context {
-  const ctx = new Context()
-  ctx.provide('connection', { requestRejection: () => undefined })
-  return ctx
-}
-
 test('the state route returns the user and tasks for authorized requests', async () => {
   const client = new FakeClient()
-  const route = createHabiticaRoute(authorizedContext(), client)
+  const route = createHabiticaRoute(client)
   const answer = await respond(route.handler, request())
   assert.equal(answer.status, 200)
   assert.deepEqual(JSON.parse(answer.body), { configured: true, user, tasks: [task] })
@@ -112,7 +105,7 @@ test('the state route returns the user and tasks for authorized requests', async
 })
 
 test('the state route reports setup mode when no client is configured', async () => {
-  const route = createHabiticaRoute(authorizedContext(), undefined)
+  const route = createHabiticaRoute(undefined)
   const answer = await respond(route.handler, request())
   assert.equal(answer.status, 200)
   assert.deepEqual(JSON.parse(answer.body), { configured: false })
@@ -123,7 +116,7 @@ test('the state route runs cron before returning a missed-day state', async () =
   client.needsCron = true
   client.postCronUser = { ...user, hp: 35 }
   client.postCronTasks = [{ ...task, completed: false }]
-  const route = createHabiticaRoute(authorizedContext(), client)
+  const route = createHabiticaRoute(client)
   const answer = await respond(route.handler, request())
   assert.equal(answer.status, 200)
   assert.deepEqual(JSON.parse(answer.body), { configured: true, user: client.postCronUser, tasks: client.postCronTasks })
@@ -131,7 +124,7 @@ test('the state route runs cron before returning a missed-day state', async () =
 })
 
 test('task mutations fail clearly when no client is configured', async () => {
-  const route = createHabiticaRoute(authorizedContext(), undefined)
+  const route = createHabiticaRoute(undefined)
   const create = await respond(route.handler, request({
     method: 'POST',
     url: `${API_ROUTE}/tasks`,
@@ -150,34 +143,17 @@ test('task mutations fail clearly when no client is configured', async () => {
   assert.equal(JSON.parse(score.body).error.code, 'HABITICA_NOT_CONFIGURED')
 })
 
-test('the handler runs on dsh 0.3, where the WebServer already admitted the request', async () => {
+test('the handler runs after the WebServer admitted the request', async () => {
   const client = new FakeClient()
-  const route = createHabiticaRoute(new Context(), client)
+  const route = createHabiticaRoute(client)
   const answer = await respond(route.handler, request())
   assert.equal(answer.status, 200)
   assert.deepEqual(client.calls, ['getUser', 'listTasks'])
 })
 
-test('the handler still runs when the connection service has no rejection hook', async () => {
-  const ctx = new Context()
-  ctx.provide('connection', {})
-  const route = createHabiticaRoute(ctx, new FakeClient())
-  const answer = await respond(route.handler, request())
-  assert.equal(answer.status, 200)
-})
-
-test('the route still honors the dsh 0.2 connection service rejection', async () => {
-  const ctx = new Context()
-  ctx.provide('connection', { requestRejection: () => ({ error: 'denied' }) })
-  const route = createHabiticaRoute(ctx, new FakeClient())
-  const answer = await respond(route.handler, request())
-  assert.equal(answer.status, 403)
-  assert.deepEqual(JSON.parse(answer.body), { error: 'denied' })
-})
-
 test('the create route validates JSON and creates a task', async () => {
   const client = new FakeClient()
-  const route = createHabiticaRoute(authorizedContext(), client)
+  const route = createHabiticaRoute(client)
   const answer = await respond(route.handler, request({
     method: 'POST',
     url: `${API_ROUTE}/tasks`,
@@ -190,7 +166,7 @@ test('the create route validates JSON and creates a task', async () => {
 })
 
 test('the create route rejects invalid task payloads', async () => {
-  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const route = createHabiticaRoute(new FakeClient())
   const answer = await respond(route.handler, request({
     method: 'POST',
     url: `${API_ROUTE}/tasks`,
@@ -202,7 +178,7 @@ test('the create route rejects invalid task payloads', async () => {
 })
 
 test('the body reader rejects wrong content types, invalid JSON, and oversized bodies', async () => {
-  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const route = createHabiticaRoute(new FakeClient())
   const wrongType = await respond(route.handler, request({ method: 'POST', url: `${API_ROUTE}/tasks`, body: '{}' }))
   assert.equal(wrongType.status, 415)
   const invalidJson = await respond(route.handler, request({
@@ -231,7 +207,7 @@ test('the body reader rejects wrong content types, invalid JSON, and oversized b
 
 test('the score route accepts up and down directions', async () => {
   const client = new FakeClient()
-  const route = createHabiticaRoute(authorizedContext(), client)
+  const route = createHabiticaRoute(client)
   for (const direction of ['up', 'down']) {
     const answer = await respond(route.handler, request({
       method: 'POST',
@@ -248,7 +224,7 @@ test('the score route accepts up and down directions', async () => {
 test('the score route runs cron before scoring a missed-day state', async () => {
   const client = new FakeClient()
   client.needsCron = true
-  const route = createHabiticaRoute(authorizedContext(), client)
+  const route = createHabiticaRoute(client)
   const answer = await respond(route.handler, request({
     method: 'POST',
     url: `${API_ROUTE}/tasks/task-1/score`,
@@ -260,7 +236,7 @@ test('the score route runs cron before scoring a missed-day state', async () => 
 })
 
 test('the score route rejects missing or invalid directions', async () => {
-  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const route = createHabiticaRoute(new FakeClient())
   for (const body of ['{}', 'null', '{"direction":"sideways"}']) {
     const answer = await respond(route.handler, request({
       method: 'POST',
@@ -274,7 +250,7 @@ test('the score route rejects missing or invalid directions', async () => {
 })
 
 test('the route reports method and path errors', async () => {
-  const route = createHabiticaRoute(authorizedContext(), new FakeClient())
+  const route = createHabiticaRoute(new FakeClient())
   const stateMethod = await respond(route.handler, request({ method: 'POST' }))
   assert.equal(stateMethod.status, 405)
   const taskMethod = await respond(route.handler, request({ method: 'GET', url: `${API_ROUTE}/tasks` }))
@@ -292,7 +268,7 @@ test('the route maps Habitica and unexpected failures without leaking details', 
   client.getUser = async () => {
     throw new HabiticaError('upstream failed', 'HABITICA_AUTH')
   }
-  const route = createHabiticaRoute(authorizedContext(), client)
+  const route = createHabiticaRoute(client)
   const upstream = await respond(route.handler, request())
   assert.equal(upstream.status, 502)
   assert.deepEqual(JSON.parse(upstream.body), { error: { code: 'HABITICA_AUTH', message: 'upstream failed' } })

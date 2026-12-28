@@ -28,7 +28,7 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 - 向**别人声明**的槽贡献内容必须 `ctx.slots.inject('槽名', ...)`,不能裸 register
 
 **3. 接入外部** —— 把外部世界带进 harness
-- HTTP API / 独立应用:`inject: ['webServer']` + `ctx.webServer.register({ kind: 'prefix', path, auth: 'required', handler })`;dsh 0.3 起鉴权在路由上声明(`'required'` 默认 / `'anonymous'` / `'deny'`,也可传函数),未通过则在 handler 之前被拒,handler 可选接收 `peer` 参数;0.2.x 没有该字段,继续用 `ctx.get('connection').requestRejection({ headers })` fail-closed(范例 `src/host/route.ts` 两条线都兼容);POST + buffered body 走 `ctx.get('connection').fetch.register`(dsh-context 的 14 条 API 范式)
+- HTTP API / 独立应用:`inject: ['webServer']` + `ctx.webServer.register({ kind: 'prefix', path, auth: 'required', handler })`;dsh 0.3+ 鉴权在路由上声明(`'required'` 默认 / `'anonymous'` / `'deny'`,也可传函数),未通过则在 handler 之前被拒,handler 可选接收 `peer` 参数;当前支持线(0.3/0.4)统一写 `auth: 'required'`,不要再带 0.2 的 `connection.requestRejection` 兼容分支(范例 `src/host/route.ts`);POST + buffered body 走 `ctx.get('connection').fetch.register`(dsh-context 的 14 条 API 范式)
 - 协议驱动(别的客户端接进来):经 `agents` 创建/恢复 agent,把协议请求映射为 `followup()`/`cancel()`(ACP stdio 模式,上游 packages/acp 是完整样本)
 - 新模型 provider:`ctx.llm.registerAdapter(providers, adapter)`(LlmAdapter 子类)
 
@@ -70,6 +70,7 @@ description: 开发 DeepSeek Harness (dsh) 插件:插件类型决策(服务模�
 - **client 半**(浏览器,`src/client/index.ts`):导出 `inject` + `apply(ctx)`。构建产物 `lib/client.js` 必须以 `window.__ModuleLoader__.load({ id, factory: (require) => {` 开头——`pnpm build` 后抽查文件头。
 - client 侧**不要 import 宿主包的值**(react 除外,构建时 external);service 用 duck-type face(本地 interface + `ctx.get() as Face`),跨插件协作走 cordis service,不走跨包 import。
 - package.json 关键声明:`dsh.bundle.patch` 指向 `cordis.patch.yml`;带界面的包加 `dsh.client.platform: "web"`;`exports` 必须含 `.` 与 `./client`;`files` 只带构建产物、patch、locale、icon。
+- 同一份插件在 `dsh web` 与 DeepSeek Harness Desktop 两端通用:Desktop 是 Electron 壳,加载同一套 Web 应用与 client bundle,`platform: "web"` 不需要 desktop 变体;差异只在安装/调试入口(Desktop 独占管理 `$DSH_HOME/profiles/desktop`)。
 
 ## 面板 UI 实现层(先问 modern-web-guidance 再动手)
 
@@ -106,10 +107,12 @@ DSH_HOME="$PWD/.tmp/dsh-home" dsh web --patch ./dev.patch.yml --no-open --port 0
       name: /绝对路径/到/仓库根/src/host/index.ts
 ```
 
-**例外**:仅当用户明确要求"装进我的 dsh web"时,才用 `pnpm run register`(写真实 `~/.dsh/profiles/web/`)+ `pnpm run web`——这两条会把开发中的插件加载进用户日常使用的 web,不得默认走。
+**例外**:仅当用户明确要求"装进我的 dsh web"时,才用 `pnpm run register web`(写真实 `~/.dsh/profiles/web/`)+ `pnpm run web`——这两条会把开发中的插件加载进用户日常使用的 web,不得默认走。
+
+**桌面端验证**:插件已 `pnpm build` 后,先打开过一次 DeepSeek Harness Desktop 并完全退出,再跑 `pnpm run register desktop`(要求 `dsh` 是 Desktop 安装的命令;Linux AppImage 即首次提示的 **Add dsh command to terminal**,默认在 `~/.local/bin/dsh`,脚本优先选它并支持 `DSH_DESKTOP_BIN` 覆盖;npm 版 `dsh` 会拒绝 `--profile desktop`),然后重新打开 Desktop。不用 CLI 也可在 Desktop 的 **Plugins → Add plugin** 填仓库绝对路径或 tgz。桌面端直接写真实 `desktop` profile,没有隔离 sandbox,也没有 `dev.patch.yml` 入口;改了代码需重新 build 并重新打开 Desktop。仅当用户明确要求装进其 Desktop 时才执行 `register desktop`。
 
 ## 硬边界
 
 - 不把本机绝对路径写进会提交的 `cordis.patch.yml`;sandbox 里需要的本机 patch 配置写 `.tmp/dsh-home/profiles/web/cordis.patch.yml`(`.tmp/` 已 gitignore,不会进库)。
-- 依赖钉版:`@deepseek-ai/*` 在 devDependencies 里精确 pin(如 `0.3.0-rc.1`;cordis/schemastery 跟随 dsh 该版本的依赖声明,如 `4.2.0` / `3.20.0`),运行时需要的再进 peerDependencies;npm 上这些子包的 `latest`/`next` tag 可能滞后,绝不能装 `latest`,要用 `npm view <pkg> versions` 确认真实版本。支持的线和精确钉版统一写在 `compatibility.json`,compat 闸门会校验。
+- 依赖钉版:`@deepseek-ai/*` 在 devDependencies 里精确 pin(如 `0.4.0-rc.1`;cordis/schemastery 跟随 dsh 该版本的依赖声明,如 `4.3.0` / `3.21.0`),运行时需要的再进 peerDependencies;npm 上这些子包的 `latest`/`next` tag 可能滞后,绝不能装 `latest`,要用 `npm view <pkg> versions` 确认真实版本。支持的线和精确钉版统一写在 `compatibility.json`,compat 闸门会校验。
 - 改完代码提交前走 dsh-plugin-quality 的 check 闸门,全绿才算完成。
