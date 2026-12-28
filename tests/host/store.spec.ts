@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, test } from 'vitest'
@@ -57,20 +57,6 @@ test('the store rejects unreadable or malformed configuration files', () => {
   assert.throws(() => store.read(), HabiticaConfigError)
   writeFileSync(path, JSON.stringify({ taskLimit: 'many' }))
   assert.throws(() => store.read(), HabiticaConfigError)
-})
-
-test('legacy config migrates once into the new file', () => {
-  const dir = tempDir()
-  const path = join(dir, 'habitica', 'config.json')
-  const store = new HabiticaConfigStore(path)
-  store.migrateLegacy({ ...DEFAULT_HABITICA_CONFIG })
-  assert.equal(existsSync(path), false)
-  store.migrateLegacy(config())
-  assert.deepEqual(store.read(), config())
-  const replacement = config({ userId: 'user-2' })
-  store.write(replacement)
-  store.migrateLegacy(config({ userId: 'stale' }))
-  assert.deepEqual(store.read(), replacement)
 })
 
 test('config updates validate every field and preserve the stored token when blank', () => {

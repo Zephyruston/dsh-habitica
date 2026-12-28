@@ -106,7 +106,7 @@ Habitica 配置（包括 `userId` 和 `apiToken`）集中保存在独立目录�
 ~/.dsh/habitica/config.json
 ```
 
-设置了 `DSH_HOME` 时为 `$DSH_HOME/habitica/config.json`。web 端和桌面端共用这一份配置；读取旧的 profile 配置后，插件会在首次加载时自动迁移到该文件（文件已存在时不会覆盖）。也可以手动编辑：
+设置了 `DSH_HOME` 时为 `$DSH_HOME/habitica/config.json`。web 端和桌面端共用这一份配置。也可以手动编辑：
 
 ```json
 {

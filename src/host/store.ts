@@ -12,15 +12,6 @@ export function resolveHabiticaConfigPath(env: NodeJS.ProcessEnv = process.env):
   return join(homedir(), '.dsh', 'habitica', 'config.json')
 }
 
-function isDefaultConfig(config: HabiticaConfig): boolean {
-  return config.baseUrl === DEFAULT_HABITICA_CONFIG.baseUrl
-    && config.userId === DEFAULT_HABITICA_CONFIG.userId
-    && config.apiToken === DEFAULT_HABITICA_CONFIG.apiToken
-    && config.clientName === DEFAULT_HABITICA_CONFIG.clientName
-    && config.requestTimeoutMs === DEFAULT_HABITICA_CONFIG.requestTimeoutMs
-    && config.taskLimit === DEFAULT_HABITICA_CONFIG.taskLimit
-}
-
 export class HabiticaConfigStore {
   constructor(readonly path: string = resolveHabiticaConfigPath()) {}
 
@@ -42,11 +33,5 @@ export class HabiticaConfigStore {
     const temporary = `${this.path}.${process.pid}.tmp`
     writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 })
     renameSync(temporary, this.path)
-  }
-
-  migrateLegacy(config: HabiticaConfig): void {
-    if (existsSync(this.path)) return
-    if (isDefaultConfig(config)) return
-    this.write(config)
   }
 }

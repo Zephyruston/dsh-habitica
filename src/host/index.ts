@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { PLUGIN_ID } from '../shared/habitica'
-import { Config, legacyHabiticaConfig } from './config'
+import { Config } from './config'
 import { DynamicHabiticaApi } from './habitica'
 import { createHabiticaRoute } from './route'
 import { HabiticaConfigStore } from './store'
@@ -11,9 +11,8 @@ export const name = PLUGIN_ID
 export const inject = ['tools', 'webServer']
 export { Config }
 
-export function apply(ctx: Context, config: Config): void {
+export function apply(ctx: Context): void {
   const store = new HabiticaConfigStore()
-  store.migrateLegacy(legacyHabiticaConfig(config))
   const client = new DynamicHabiticaApi(store)
   ctx.effect(
     () => {

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, test, vi } from 'vitest'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import type { ToolDefinition, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import type { WebResourceRoute, WebRoute } from '@deepseek-ai/dsh-host-webserver'
-import { apply, Config, inject, name } from '../../src/host/index'
+import { apply, inject, name } from '../../src/host/index'
 import { HabiticaConfigStore } from '../../src/host/store'
-import { API_ROUTE, PLUGIN_ID } from '../../src/shared/habitica'
+import { API_ROUTE, DEFAULT_HABITICA_CONFIG, PLUGIN_ID, type HabiticaConfig } from '../../src/shared/habitica'
 
 class FakeTools {
   registered: ToolDefinition[] = []
@@ -38,7 +38,6 @@ interface Boot {
   tools: FakeTools
   webServer: FakeWebServer
   route: WebRoute
-  config: ReturnType<typeof Config>
 }
 
 const originalDshHome = process.env.DSH_HOME
@@ -56,54 +55,54 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-async function boot(configInput: Record<string, unknown> = {}): Promise<Boot> {
+function writeConfig(overrides: Partial<HabiticaConfig> = {}): void {
+  new HabiticaConfigStore(join(dshHome, 'habitica', 'config.json')).write({
+    ...DEFAULT_HABITICA_CONFIG,
+    userId: 'user-1',
+    apiToken: 'token-1',
+    ...overrides,
+  })
+}
+
+async function boot(): Promise<Boot> {
   const ctx = new Context()
   const tools = new FakeTools()
   const webServer = new FakeWebServer()
   ctx.provide('tools', tools)
   ctx.provide('webServer', webServer)
-  const config = Config({ userId: 'user-1', apiToken: 'token-1', ...configInput })
   const plugin = { name, inject, apply }
-  const fiber = await ctx.plugin(plugin, config)
+  const fiber = await ctx.plugin(plugin)
   const entry = webServer.routes[0]?.route
   assert.ok(entry !== undefined && 'handler' in entry)
-  return { ctx, fiber, tools, webServer, route: entry as WebRoute, config }
+  return { ctx, fiber, tools, webServer, route: entry as WebRoute }
 }
 
 test('registers the Habitica tools and prefixed API route', async () => {
-  const { tools, route, config } = await boot()
+  const { tools, route } = await boot()
   assert.equal(name, PLUGIN_ID)
   assert.equal(tools.registered.length, 5)
   assert.equal(route.kind, 'prefix')
   assert.equal(route.path, API_ROUTE)
   assert.equal(route.auth, 'required')
-  assert.equal(config.apiToken.get(), 'token-1')
-  const stored = new HabiticaConfigStore(join(dshHome, 'habitica', 'config.json'))
-  assert.equal(stored.read().apiToken, 'token-1')
-})
-
-test('legacy profile configuration is migrated into the dsh habitica directory', async () => {
-  await boot({ userId: 'user-2', apiToken: 'token-2', taskLimit: 25 })
-  const stored = JSON.parse(readFileSync(join(dshHome, 'habitica', 'config.json'), 'utf8')) as Record<string, unknown>
-  assert.equal(stored.userId, 'user-2')
-  assert.equal(stored.apiToken, 'token-2')
-  assert.equal(stored.taskLimit, 25)
 })
 
 test('missing credentials keep the panel route and tools loaded in setup mode', async () => {
-  const missingUser = await boot({ userId: '' })
+  writeConfig({ userId: '' })
+  const missingUser = await boot()
   assert.equal(missingUser.tools.registered.length, 5)
   assert.equal(missingUser.webServer.routes.length, 1)
   await missingUser.fiber.dispose()
 
-  const missingToken = await boot({ apiToken: '' })
+  writeConfig({ apiToken: '' })
+  const missingToken = await boot()
   assert.equal(missingToken.tools.registered.length, 5)
   assert.equal(missingToken.webServer.routes.length, 1)
   await missingToken.fiber.dispose()
 })
 
 test('an invalid base URL does not block the setup interface', async () => {
-  const { tools, webServer } = await boot({ baseUrl: 'not-a-url' })
+  writeConfig({ baseUrl: 'not-a-url' })
+  const { tools, webServer } = await boot()
   assert.equal(tools.registered.length, 5)
   assert.equal(webServer.routes.length, 1)
 })
@@ -116,7 +115,8 @@ test('the list tool reads the live task limit and configured API', async () => {
     }
     return new Response(JSON.stringify([{ _id: 'task-1', text: 'Read', type: 'todo' }]), { status: 200 })
   })
-  const { tools } = await boot({ taskLimit: 1 })
+  writeConfig({ taskLimit: 1 })
+  const { tools } = await boot()
   const definition = tools.registered.find(candidate => candidate.name === 'habitica_list_tasks')
   assert.ok(definition !== undefined)
   const value = await definition.execute({}, { signal: new AbortController().signal } as ToolRunContext)
