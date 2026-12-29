@@ -114,5 +114,5 @@ DSH_HOME="$PWD/.tmp/dsh-home" dsh web --patch ./dev.patch.yml --no-open --port 0
 ## 硬边界
 
 - 不把本机绝对路径写进会提交的 `cordis.patch.yml`;sandbox 里需要的本机 patch 配置写 `.tmp/dsh-home/profiles/web/cordis.patch.yml`(`.tmp/` 已 gitignore,不会进库)。
-- 依赖钉版:`@deepseek-ai/*` 在 devDependencies 里精确 pin(如 `0.4.0-rc.1`;cordis/schemastery 跟随 dsh 该版本的依赖声明,如 `4.3.0` / `3.21.0`),运行时需要的再进 peerDependencies;npm 上这些子包的 `latest`/`next` tag 可能滞后,绝不能装 `latest`,要用 `npm view <pkg> versions` 确认真实版本。支持的线和精确钉版统一写在 `compatibility.json`,compat 闸门会校验。
+- 依赖钉版:`@deepseek-ai/*` 在 devDependencies 里精确 pin(如 `0.4.0-rc.2`;cordis/schemastery 跟随 dsh 该版本的依赖声明,如 `4.3.0` / `3.21.0`),运行时需要的再进 peerDependencies;npm 上这些子包的 `latest`/`next` tag 可能滞后,绝不能装 `latest`,要用 `npm view <pkg> versions` 确认真实版本。支持的线和精确钉版统一写在 `compatibility.json`,compat 闸门会校验。
 - 改完代码提交前走 dsh-plugin-quality 的 check 闸门,全绿才算完成。
