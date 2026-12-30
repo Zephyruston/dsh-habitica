@@ -5,7 +5,7 @@ This document describes how to develop, test, and release `dsh-habitica`.
 ## Requirements
 
 - Node.js 24.9 or newer
-- pnpm 12.18.0
+- pnpm 12.31.0
 - DeepSeek Harness CLI for sandbox or profile testing; the plugin supports the `0.3.0` and `0.4.0` lines
 - Optional: DeepSeek Harness Desktop (needed to verify the desktop entry point; install its `dsh` command from the **Manage dsh Command…** menu)
 

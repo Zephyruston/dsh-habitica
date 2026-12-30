@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type SubmitEvent } from 'react'
 import { API_ROUTE, asNumber, asRecord, asString, parseHabiticaConfigView } from '../shared/habitica'
 import type { Translator } from './panel'
 import { ensureStyles } from './styles'
@@ -149,7 +149,7 @@ export function HabiticaSettings(props: HabiticaSettingsProps) {
     setError(false)
   }
 
-  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+  const submit = async (event: SubmitEvent<HTMLFormElement>): Promise<void> => {
     event.preventDefault()
     if (saving) return
     if (!validBaseUrl(draft.baseUrl)

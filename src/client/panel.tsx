@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type SubmitEvent, type ReactNode } from 'react'
 import {
   API_ROUTE,
   asRecord,
@@ -337,7 +337,7 @@ export function HabiticaPanel(props: PanelProps) {
     }
   }, [loadState])
 
-  const createTask = useCallback(async (type: TaskType, event: FormEvent<HTMLFormElement>) => {
+  const createTask = useCallback(async (type: TaskType, event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const taskText = drafts[type].trim()
     if (taskText === '' || creatingType !== null) return
