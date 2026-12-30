@@ -35,6 +35,7 @@
     "watch": "node scripts/run-bash.mjs scripts/watch.sh",
     "web": "node scripts/run-bash.mjs scripts/web.sh",
     "register": "node scripts/run-bash.mjs scripts/register.sh",
+    "unregister": "node scripts/unregister.mjs",
     "sandbox": "bash scripts/dev-sandbox.sh",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",

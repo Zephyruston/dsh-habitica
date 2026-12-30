@@ -4,11 +4,11 @@
   "templateDir": "single-package",
   "source": {
     "repository": "https://github.com/Zephyruston/dsh-plugin-template.git",
-    "baseCommit": "f7ece7f2aab2e011c74f74e336f27b9917185e9f",
+    "baseCommit": "e60270aab4984ca1b07fc018b746c81bd230da15",
     "baseTag": "dsh-v0.4.0-rc.2",
     "dirty": false
   },
-  "generatedAt": "2026-12-30T00:00:00.000Z",
+  "generatedAt": "2026-12-30T14:03:04.124Z",
   "replacements": [
     {
       "from": "dsh-plugin-template",
@@ -16,7 +16,7 @@
     }
   ],
   "skills": {
-    "dsh-plugin-dev": "46e3285b4ec07dbc61ac599b06c6f12d0c4e651989bbafb93dabd82c05763037",
+    "dsh-plugin-dev": "2a912e62e37122776e4eb883d07201f28f2e09178e37d5d3a0318b4bef0808a7",
     "dsh-plugin-publish": "4510679ba2efaf0d6acae13ebdb79b2d8b0e37e2975f1ec42e930def70c4e7fe",
     "dsh-plugin-quality": "607d8612aeeb27dbaa37c0d4c2c1ff1c7d0b0f5d9ab279a444d66daaf1a6e5b5"
   }

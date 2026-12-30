@@ -180,6 +180,8 @@ pnpm run register web
 pnpm run web
 ```
 
+本地注册的卸载用 `pnpm run unregister web`（桌面端 `pnpm run unregister desktop`，Desktop 完全退出后），会同时清理依赖、bundle 选择、锁文件与配置覆盖残留。
+
 安装到桌面端（同一份产物，先打开过一次 DeepSeek Harness Desktop 并完全退出）：
 
 ```sh
@@ -188,7 +190,7 @@ pnpm run register desktop
 # 重新打开 DeepSeek Harness Desktop
 ```
 
-`register desktop` 要求 `dsh` 是 Desktop 安装的命令（菜单 **Manage dsh Command…**；Linux AppImage 默认在 `~/.local/bin/dsh`，可用 `DSH_DESKTOP_BIN` 指定）；npm 安装的 `dsh` 会拒绝操作 `desktop` profile。桌面端 profile 由 Desktop 独占管理，没有隔离 sandbox；改了代码需要重新 `pnpm build` 并重新打开 Desktop。不用 CLI 时可在 Desktop 的 **Plugins → Add plugin** 填仓库绝对路径或 tgz。桌面端配置可在插件详情页的 **Habitica 账号** 表单填写，或编辑 `~/.dsh/profiles/desktop/cordis.patch.yml`。
+`register desktop` 要求 `dsh` 是 Desktop 安装的命令（菜单 **Manage dsh Command…**；Linux AppImage 默认在 `~/.local/bin/dsh`，可用 `DSH_DESKTOP_BIN` 指定）；npm 安装的 `dsh` 会拒绝操作 `desktop` profile。桌面端 profile 由 Desktop 独占管理，没有隔离 sandbox；改了代码需要重新 `pnpm build` 并重新打开 Desktop。不用 CLI 时可在 Desktop 的 **Plugins → Add plugin** 填仓库绝对路径或 tgz。桌面端配置可在插件详情页的 **Habitica 账号** 表单填写，或编辑 `~/.dsh/profiles/desktop/cordis.patch.yml`。卸载用 `pnpm run unregister desktop`（Desktop 完全退出后）。
 
 ## 验证
 

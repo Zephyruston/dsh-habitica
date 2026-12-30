@@ -59,6 +59,8 @@ pnpm run web           # open the tokenized URL printed in the terminal
 
 These commands modify the local web profile. Use `pnpm run sandbox` unless the real profile is explicitly required.
 
+Uninstall with `pnpm run unregister web`. It removes the dependency and bundle selection through `dsh plugin --profile web remove`, then cleans residual node_modules/lockfile state, plugin overrides in the profile and home `cordis.patch.yml`, compatibility exemptions, and `allowBuilds` entries; it is idempotent and exits nonzero when any residue remains.
+
 ## Desktop (DeepSeek Harness Desktop)
 
 The plugin works on both surfaces: Desktop is an Electron shell around the same web app and client plugins, so the manifest keeps `dsh.client.platform: "web"` and no separate desktop build is needed.
@@ -75,7 +77,7 @@ pnpm run register desktop     # dsh plugin --profile desktop remove ... ; add .
 # reopen DeepSeek Harness Desktop
 ```
 
-Uninstall with `dsh plugin --profile desktop remove dsh-habitica` (after quitting Desktop), or remove it from Desktop's plugin page.
+Uninstall with `pnpm run unregister desktop` (after fully quitting Desktop; same cleanup as `unregister web`), or remove it from Desktop's plugin page.
 
 Alternatively, use Desktop's **Plugins → Add plugin** with the absolute repository path (after `pnpm build`) or a packed tgz path. After code changes, rebuild with `pnpm build` and reopen Desktop (or restart the App and Host) to load the new artifacts. The desktop profile is owned by Desktop; there is no isolated sandbox, and `pnpm run sandbox`, `pnpm run register web`, `pnpm run web`, and `dev.patch.yml` are web-only.
 
